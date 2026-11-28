@@ -34,6 +34,7 @@ export default {
   brand_access_hint: "Select which brands this user can access. Leave empty to use the default (all brands for owner/manager/accountant, or the user's own branch brand for staff).",
   login: "Login",
   logout: "Logout",
+  main_menu: "Main menu",
   username: "Username",
   password: "Password",
   dashboard: "Dashboard",

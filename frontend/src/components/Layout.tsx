@@ -53,6 +53,7 @@ export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [brandDropdown, setBrandDropdown] = useState(false);
   const isAr = i18n.language === "ar";
+  const focus = location.pathname.startsWith("/accounting");
 
   const toggleLang = () => {
     const next = i18n.language === "en" ? "ar" : "en";
@@ -72,7 +73,7 @@ export default function Layout() {
       {/* Sidebar */}
       <aside className={`
         fixed inset-y-0 z-30 w-64 flex flex-col bg-gradient-to-b from-emerald-700 to-emerald-900
-        text-white transform transition-transform md:relative md:translate-x-0
+        text-white transform transition-transform ${focus ? "" : "md:relative md:translate-x-0"}
         ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
       `}>
         <div className="p-4 pb-2">
@@ -176,14 +177,14 @@ export default function Layout() {
 
       {/* Overlay */}
       {sidebarOpen && (
-        <div className="fixed inset-0 bg-black/30 z-20 md:hidden"
+        <div className={`fixed inset-0 bg-black/30 z-20 ${focus ? "" : "md:hidden"}`}
           onClick={() => setSidebarOpen(false)} />
       )}
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="bg-white shadow-sm border-b px-4 py-3 flex items-center md:hidden">
-          <button onClick={() => setSidebarOpen(!sidebarOpen)}>
+        <header className={`bg-white shadow-sm border-b px-4 py-3 flex items-center ${focus ? "md:py-2" : "md:hidden"}`}>
+          <button onClick={() => setSidebarOpen(!sidebarOpen)} aria-label={t("main_menu")} title={t("main_menu")}>
             {sidebarOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
           <h1 className="text-lg font-semibold mx-auto">{selectedBrand ? brandLabel : t("app_name")}</h1>

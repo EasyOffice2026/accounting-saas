@@ -244,7 +244,7 @@ function JournalsTab({ brandId, from, to, t, nm, postable, branches, branchName,
       <div className="flex flex-wrap gap-2 print:hidden">
         <select className="border rounded px-2 py-1" value={source} onChange={e => setSource(e.target.value)}>
           <option value="">{t("source")}: *</option>
-          {["sale", "purchase", "expense", "salary", "advance", "cash", "channel", "proceeds", "proc_invoice", "proc_payment", "opening", "manual", "opening_manual"].map(s => <option key={s} value={s}>{s}</option>)}
+          {["sale", "purchase", "expense", "contract", "salary", "advance", "cash", "channel", "proceeds", "proc_invoice", "proc_payment", "opening", "manual", "opening_manual"].map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         <input className="border rounded px-2 py-1" placeholder={t("search")} value={q} onChange={e => setQ(e.target.value)} />
         <button className="px-3 py-1 rounded bg-blue-600 text-white" onClick={() => setForm(true)}>{t("new_journal")}</button>

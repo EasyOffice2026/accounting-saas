@@ -19,7 +19,7 @@ from app.models.branch import Branch
 from app.models.cash import CashTransaction
 from app.models.channel import PaymentChannel, ChannelTransaction
 from app.models.expense import Expense, ExpenseCategory
-from app.models.hr import Brand, SalaryPayment, AdvanceLoan, Employee
+from app.models.hr import Brand, SalaryPayment, AdvanceLoan, Employee, Contract, ContractPayment
 from app.models.proceeds import ProceedsReceipt, PROCEEDS_METHODS
 from app.models.procurement import ProcOrder, ProcInvoice, ProcPayment
 from app.models.purchase import PurchaseOrder, PurchaseCategory, Invoice
@@ -72,6 +72,7 @@ SETTING_DEFAULTS = {
     "transfers_food": ("5110", "Internal transfers - food items", "التحويلات الداخلية - مواد غذائية"),
     "transfers_packaging": ("5130", "Internal transfers - packaging", "التحويلات الداخلية - تغليف"),
     "related_receivable": ("1280", "Internal transfers to the other company (due from)", "تحويلات للشركة الأخرى (مستحق من)"),
+    "accrued_expenses": ("2120", "Contracts and subscriptions accrued on payment day", "العقود والاشتراكات المستحقة في يوم الدفع"),
     "related_payable": ("2150", "Internal transfers from the other company (due to)", "تحويلات من الشركة الأخرى (مستحق إلى)"),
 }
 
@@ -347,6 +348,8 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
         if x.salary_payment_id:
             salary_exp[x.salary_payment_id] = x
             continue
+        if x.contract_payment_id:
+            continue
         brand = L.branch_brand.get(x.branch_id)
         if not brand:
             continue
@@ -370,6 +373,43 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
         else:
             e.cr(chan_acc(x.channel_id, brand) or L.setting(brand, "bank_default"), x.amount, x.branch_id)
         out.append(e)
+
+    # Contracts and subscriptions: each instalment is accrued on its payment day (Dr expense of the charged
+    # branch, Cr accrued expenses) and the accrual is cleared when it is paid.
+    from app.routes.hr import _contract_expense_category
+    today = datetime.now(timezone(timedelta(hours=3))).date()
+    contracts = {c.id: c for c in db.query(Contract).filter(Contract.branch_id.isnot(None)).all()}
+    kind_cat: dict[str, ExpenseCategory] = {}
+    for cp in db.query(ContractPayment).filter(ContractPayment.contract_id.in_(list(contracts) or [0])).all():
+        c = contracts[cp.contract_id]
+        brand = L.branch_brand.get(c.branch_id)
+        paid = cp.status == "paid"
+        due = cp.due_date
+        if not brand or not due or (not paid and (c.status not in (None, "active") or due > today)):
+            continue
+        pay_day = cp.paid_date or due
+        if max(due, pay_day) < start:
+            continue
+        if (c.kind or "") not in kind_cat:
+            kind_cat[c.kind or ""] = _contract_expense_category(db, c.kind)
+        cat = kind_cat[c.kind or ""]
+        debit = L.head(L.mapped(brand, "expense_category", cat.id, cat.name, EXPENSE_CATEGORY_DEFAULTS, "6270"), cat)
+        cc = c.cost_branch_id if c.cost_branch_id and L.branch_brand.get(c.cost_branch_id) == brand else c.branch_id
+        party = f"contract:{c.id}"
+        if due >= start:
+            e = Entry(f"contract_accrual:{cp.id}", brand, due, f"{c.name} - {due:%b %Y} (accrued)"[:200], "contract")
+            e.dr(debit, cp.amount, cc)
+            e.cr(L.setting(brand, "accrued_expenses"), cp.amount, c.branch_id, "", party)
+            out.append(e)
+        if paid and pay_day >= start:
+            e = Entry(f"contract_pay:{cp.id}", brand, pay_day, f"{c.name} - {due:%b %Y} paid"[:200], "contract")
+            e.dr(L.setting(brand, "accrued_expenses") if due >= start else debit, cp.amount,
+                 c.branch_id if due >= start else cc, "", party if due >= start else None)
+            if (cp.payment_method or "bank_transfer") == "cash":
+                e.cr(L.cashbox(c.branch_id), cp.amount, c.branch_id)
+            else:
+                e.cr(chan_acc(cp.channel_id, brand) or L.setting(brand, "bank_default"), cp.amount, c.branch_id)
+            out.append(e)
 
     # Salaries: gross (net + advance deducted) to salaries; the advance part clears staff advances.
     sal_ids = list(salary_exp)

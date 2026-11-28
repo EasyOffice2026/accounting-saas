@@ -68,3 +68,26 @@ def test_sales_by_branch_and_method_and_expense_heads_by_unit(db):
     detail = income_statement_data(db, 1, None, None, None, detail=True)
     opex = [a["code"] for g in detail["expenses"] for a in g["accounts"]]
     assert opex == ["6210.1-03", "6210.1-06"]
+
+
+def test_contract_instalment_accrued_on_payment_day_then_paid(db):
+    from app.models.hr import Contract, ContractPayment
+    db.add(Contract(id=1, brand_id=1, branch_id=6, cost_branch_id=3, name="Al Jahra shop", kind="Rent", period="monthly",
+                    monthly_payment=300, payment_day=5, status="active"))
+    db.add(ContractPayment(id=1, contract_id=1, due_date=date(2026, 11, 5), amount=300, status="pending"))
+    db.add(ContractPayment(id=2, contract_id=1, due_date=date(2099, 1, 5), amount=300, status="pending"))
+    db.commit()
+    sync_ledger(db)
+    b = balances(db)
+    rent = [k for k in b if k[1] == "Rent - Al Jahra"]
+    assert len(rent) == 1 and b[rent[0]] == 300
+    assert b[("2120", "Accrued expenses")] == -300
+    assert not any(k[0].startswith("1110") for k in b)
+
+    p = db.get(ContractPayment, 1)
+    p.status, p.paid_date, p.payment_method = "paid", date(2026, 11, 9), "cash"
+    db.commit()
+    sync_ledger(db)
+    b = balances(db)
+    assert b[rent[0]] == 300 and b[("2120", "Accrued expenses")] == 0
+    assert b[("1110-06", "Cash box - Administration")] == -300

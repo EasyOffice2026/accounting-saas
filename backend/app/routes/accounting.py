@@ -2,7 +2,7 @@ from urllib.parse import quote
 """Accounting (general ledger). Only logins allowed in acc_settings (finance.manager during testing) can call these."""
 import io
 import json
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Form
@@ -658,6 +658,7 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
     rows.append({"area": "sales", "name": "Sales (Sales screen)", "name_ar": "المبيعات", "system": _r(sales), "ledger": _r(sale_led),
                  "difference": _r(sales - sale_led)})
     exp = float(db.query(func.coalesce(func.sum(Expense.amount), 0)).filter(Expense.branch_id.in_(branch_ids or [0]),
+                                                                            Expense.contract_payment_id.is_(None),
                                                                             Expense.date >= date_from, Expense.date <= date_to).scalar())
     exp_led = 0.0
     for r in db.query(func.coalesce(func.sum(AccJournalLine.debit - AccJournalLine.credit), 0))\
@@ -675,6 +676,21 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
         loan_part = float(r[0])
     rows.append({"area": "expenses", "name": "Expenses (Expenses screen, salaries net of advances)", "name_ar": "المصروفات",
                  "system": _r(exp), "ledger": _r(exp_led - loan_part), "difference": _r(exp - exp_led + loan_part)})
+    from app.models.hr import Contract, ContractPayment
+    today = datetime.now(timezone(timedelta(hours=3))).date()
+    con = 0.0
+    for cp, c in db.query(ContractPayment, Contract).join(Contract, Contract.id == ContractPayment.contract_id)\
+            .filter(Contract.branch_id.in_(branch_ids or [0]), ContractPayment.due_date >= date_from,
+                    ContractPayment.due_date <= date_to).all():
+        if cp.status == "paid" or ((c.status or "active") == "active" and cp.due_date <= today):
+            con += cp.amount or 0
+    con_led = float(db.query(func.coalesce(func.sum(AccJournalLine.debit - AccJournalLine.credit), 0))
+                    .join(AccJournal, AccJournal.id == AccJournalLine.journal_id)
+                    .join(AccAccount, AccAccount.id == AccJournalLine.account_id)
+                    .filter(AccJournal.brand_id == brand_id, AccJournal.source == "contract", AccAccount.type == "EXPENSE",
+                            AccJournal.date >= date_from, AccJournal.date <= date_to).scalar())
+    rows.append({"area": "contracts", "name": "Contracts and subscriptions (due on payment day)", "name_ar": "العقود والاشتراكات",
+                 "system": _r(con), "ledger": _r(con_led), "difference": _r(con - con_led)})
     tb = trial_balance_data(db, brand_id, None, date_to, None)
     del period
     return {"date_from": str(date_from), "date_to": str(date_to), "rows": rows, "trial_balance_balanced": tb["balanced"],

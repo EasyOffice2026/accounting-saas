@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { apiGet, apiPost, apiDownload } from "../contexts/api";
 import { useBrand } from "../contexts/BrandContext";
 import UnitOptions from "../components/UnitOptions";
+import { ArrowDownLeft, ArrowUpRight, BookOpen, ChartColumn, ChevronRight, CircleCheck, Coins, FileText, Layers, LayoutGrid, Link2, Package, RefreshCw, Scale, ScrollText, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import "./accounting-nx.css";
 
 type Brand = { id: number; name_en: string; name_ar: string | null; journals: number };
 type Branch = { id: number; name: string; name_ar: string | null; brand_id: number | null; unit_type?: string | null };
@@ -23,9 +25,20 @@ type TBRow = { account_id: number; code: string; name: string; name_ar: string |
 
 const TABS = ["overview", "journals", "trial", "ledger", "payables", "receivables", "income", "balance", "reconcile", "stock", "accounts", "mapping"] as const;
 type Tab = typeof TABS[number];
+const NAV: { group: string; tabs: [Tab, typeof LayoutGrid][] }[] = [
+  { group: "workspace", tabs: [["overview", LayoutGrid]] },
+  { group: "ledger_group", tabs: [["journals", BookOpen], ["accounts", Layers], ["ledger", ScrollText], ["trial", ChartColumn]] },
+  { group: "reports_group", tabs: [["income", FileText], ["balance", Scale], ["receivables", ArrowDownLeft], ["payables", ArrowUpRight], ["stock", Package]] },
+  { group: "control_group", tabs: [["reconcile", CircleCheck], ["mapping", Link2]] },
+];
 
 const L: Record<string, [string, string]> = {
-  overview: ["Overview", "نظرة عامة"], branch_accounts: ["Show branch accounts", "عرض حسابات الفروع"], journals: ["Journals", "القيود"], trial: ["Trial Balance", "ميزان المراجعة"],
+  overview: ["Financial overview", "نظرة مالية عامة"], workspace: ["Workspace", "مساحة العمل"], ledger_group: ["Ledger", "الدفاتر"],
+  reports_group: ["Reports", "التقارير"], control_group: ["Control", "الرقابة"], accounting: ["Accounting", "المحاسبة"],
+  total_revenue: ["Total revenue", "إجمالي الإيرادات"], total_costs: ["Costs and expenses", "التكاليف والمصروفات"], net_income: ["Net income", "صافي الدخل"],
+  cash_balance: ["Cash and bank", "النقد والبنوك"], recent: ["Recent journal entries", "أحدث القيود"], recent_sub: ["Latest activity for the selected period", "آخر الحركات للفترة المحددة"],
+  view_all: ["View journals", "عرض القيود"], settings: ["Ledger settings", "إعدادات الدفتر"], status: ["Status", "الحالة"], posted: ["Posted", "مرحّل"],
+  performance: ["Financial performance for", "الأداء المالي لـ"], branch_accounts: ["Show branch accounts", "عرض حسابات الفروع"], journals: ["Journals", "القيود"], trial: ["Trial Balance", "ميزان المراجعة"],
   ledger: ["Account Ledger", "كشف حساب"], income: ["Income Statement", "قائمة الدخل"], balance: ["Balance Sheet", "الميزانية العمومية"],
   reconcile: ["Daily Check", "المطابقة اليومية"], stock: ["Stock & Food Cost", "المخزون وتكلفة الطعام"],
   stock_value: ["Stock value", "قيمة المخزون"], food: ["Food", "مواد غذائية"], beverage: ["Beverage", "مشروبات"], packaging: ["Packaging", "تغليف"],
@@ -103,47 +116,60 @@ export default function AccountingPage() {
     return p.toString();
   };
 
+  const brandObj = (ov?.brands || []).find(b => b.id === brandId);
+  const brandLabel = brandObj ? (ar ? (brandObj.name_ar || brandObj.name_en) : brandObj.name_en) : "";
+  const dated = ["overview", "trial", "ledger", "income", "reconcile", "journals", "stock"].includes(tab);
   return (
-    <div className="space-y-4" dir={ar ? "rtl" : "ltr"}>
-      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <h1 className="text-2xl font-bold">{ar ? "المحاسبة" : "Accounting"}</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm">{t("company")}</label>
+    <div className="nx" dir={ar ? "rtl" : "ltr"}>
+      <aside className="nx-nav print:hidden">
+        <div className="nx-brand"><span className="nx-mark"><Coins size={16} /></span>{t("accounting")}</div>
+        <div className="nx-company">
+          <label>{t("company")}</label>
           {isGroupView || !selectedBrand ? (
-            <select className="border rounded px-2 py-1" value={brandId} onChange={e => setBrandId(Number(e.target.value))}>
-              {(ov?.brands || []).map(b => <option key={b.id} value={b.id}>{ar ? (b.name_ar || b.name_en) : b.name_en}</option>)}
-            </select>
-          ) : (
-            <span className="font-semibold">{ar ? (selectedBrand.name_ar || selectedBrand.name_en) : selectedBrand.name_en}</span>
-          )}
-          <button className="px-3 py-1 rounded bg-emerald-600 text-white disabled:opacity-50" disabled={busy || !ov?.start_date} onClick={sync}>{busy ? "..." : t("sync")}</button>
-        </div>
-      </div>
-      {err && <div className="p-2 rounded bg-red-50 text-red-700 text-sm">{err}</div>}
-      <div className="flex flex-wrap gap-1 border-b print:hidden">
-        {TABS.map(k => (
-          <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-sm ${tab === k ? "border-b-2 border-blue-600 font-semibold text-blue-700" : "text-gray-600"}`}>{t(k)}</button>
-        ))}
-      </div>
-
-      {["trial", "ledger", "income", "reconcile", "journals"].includes(tab) && (
-        <div className="flex flex-wrap items-end gap-2 print:hidden">
-          <div><div className="text-xs">{t("from")}</div><input type="date" className="border rounded px-2 py-1" value={from} onChange={e => setFrom(e.target.value)} /></div>
-          <div><div className="text-xs">{t("to")}</div><input type="date" className="border rounded px-2 py-1" value={to} onChange={e => setTo(e.target.value)} /></div>
-          {["trial", "ledger", "income"].includes(tab) && (
-            <div><div className="text-xs">{t("branch")}</div>
-              <select className="border rounded px-2 py-1" value={branchId || (layer && tab !== "ledger" ? branchSel : "")} onChange={e => setBranchId(e.target.value)}>
-                <option value="">{t("all_branches")}</option>
-                {tab !== "ledger" && <option value="layer:sales">{t("all_sales_units")}</option>}
-                {tab !== "ledger" && <option value="layer:administrative">{t("all_administrative_units")}</option>}
-                <UnitOptions units={branches} />
+              <select value={brandId} onChange={e => setBrandId(Number(e.target.value))}>
+                {(ov?.brands || []).map(b => <option key={b.id} value={b.id}>{ar ? (b.name_ar || b.name_en) : b.name_en}</option>)}
               </select>
-            </div>
-          )}
+            ) : <span>{ar ? (selectedBrand.name_ar || selectedBrand.name_en) : selectedBrand.name_en}</span>}
         </div>
-      )}
-
-      {tab === "overview" && ov && <OverviewTab ov={!isGroupView && selectedBrand ? { ...ov, brands: ov.brands.filter(b => b.id === brandId) } : ov} t={t} reload={loadOverview} setErr={setErr} />}
+        <nav>
+          {NAV.map(g => (
+            <Fragment key={g.group}>
+              <p className="nx-label">{t(g.group)}</p>
+              {g.tabs.map(([k, Ico]) => (
+                <button key={k} className={`nx-item ${tab === k ? "active" : ""}`} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}>
+                  <Ico size={17} strokeWidth={1.7} />{t(k)}
+                </button>
+              ))}
+            </Fragment>
+          ))}
+        </nav>
+      </aside>
+      <div className="nx-main">
+        <div className="nx-crumb"><span>{t("accounting")}</span><ChevronRight size={14} className={ar ? "rotate-180" : ""} /><strong>{t(tab)}</strong></div>
+        <div className="nx-heading">
+          <div>
+            <h1>{t(tab)}</h1>
+            <p>{t("performance")} {brandLabel}{dated ? ` · ${from} → ${to}` : ""}</p>
+          </div>
+          <div className="nx-actions print:hidden">
+            {dated && <label className="nx-field">{t("from")}<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>}
+            {dated && <label className="nx-field">{t("to")}<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>}
+            {["trial", "ledger", "income"].includes(tab) && (
+              <label className="nx-field">{t("branch")}
+                <select value={branchId || (layer && tab !== "ledger" ? branchSel : "")} onChange={e => setBranchId(e.target.value)}>
+                  <option value="">{t("all_branches")}</option>
+                  {tab !== "ledger" && <option value="layer:sales">{t("all_sales_units")}</option>}
+                  {tab !== "ledger" && <option value="layer:administrative">{t("all_administrative_units")}</option>}
+                  <UnitOptions units={branches} />
+                </select>
+              </label>
+            )}
+            <button className="nx-btn primary" disabled={busy || !ov?.start_date} onClick={sync}><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{t("sync")}</button>
+          </div>
+        </div>
+        {err && <div className="p-2 mb-3 rounded-lg bg-red-50 text-red-700 text-sm">{err}</div>}
+        <div className="nx-content">
+      {tab === "overview" && ov && <OverviewTab ov={!isGroupView && selectedBrand ? { ...ov, brands: ov.brands.filter(b => b.id === brandId) } : ov} brandId={brandId} from={from} to={to} lang={ar ? "ar" : "en"} openJournals={() => setTab("journals")} t={t} reload={loadOverview} setErr={setErr} />}
       {tab === "journals" && <JournalsTab brandId={brandId} from={from} to={to} t={t} nm={nm} postable={postable} branches={branches} branchName={branchName} reloadAccounts={loadAccounts} />}
       {tab === "trial" && <TrialTab q={qs({ date_from: from, date_to: to, branch_id: branchId, layer })} t={t} nm={nm} />}
       {tab === "ledger" && <LedgerTab key={brandId} brandId={brandId} from={from} to={to} branchId={branchId} lang={ar ? "ar" : "en"} postable={accounts} t={t} nm={nm} branchName={branchName} />}
@@ -154,6 +180,8 @@ export default function AccountingPage() {
       {tab === "stock" && <StockTab q={qs({ date_from: from, date_to: to })} t={t} nm={nm} />}
       {tab === "accounts" && <AccountsTab brandId={brandId} accounts={accounts} reload={loadAccounts} t={t} nm={nm} />}
       {tab === "mapping" && <MappingTab brandId={brandId} postable={postable} t={t} nm={nm} />}
+        </div>
+      </div>
     </div>
   );
 }
@@ -172,11 +200,68 @@ function Toolbar({ excel, filename }: { excel?: string; filename?: string }) {
   );
 }
 
-const th = "px-2 py-1 text-start font-semibold bg-gray-100 border";
-const td = "px-2 py-1 border";
-const num = "px-2 py-1 border text-end tabular-nums";
+const th = "nx-th";
+const td = "nx-td";
+const num = "nx-td numeric";
 
-function OverviewTab({ ov, t, reload, setErr }: { ov: Overview; t: T; reload: () => void; setErr: (s: string) => void }) {
+function Kpis({ brandId, from, to, lang, t }: { brandId: number; from: string; to: string; lang: string; t: T }) {
+  const [is, setIs] = useState<{ total_revenue: number; cost_of_sales: number; operating_expenses: number; net_profit: number } | null>(null);
+  const [cash, setCash] = useState<number | null>(null);
+  useEffect(() => {
+    apiGet(`/api/accounting/income-statement?brand_id=${brandId}&date_from=${from}&date_to=${to}&lang=${lang}`).then(setIs).catch(() => undefined);
+    apiGet(`/api/accounting/balance-sheet?brand_id=${brandId}&as_of=${to}&lang=${lang}`)
+      .then((d: { assets: Group[] }) => setCash(d.assets.filter(g => g.code === "1100").reduce((a, g) => a + g.total, 0))).catch(() => undefined);
+  }, [brandId, from, to, lang]);
+  const cards: [string, number | null | undefined, typeof Coins, string][] = [
+    ["total_revenue", is?.total_revenue, TrendingUp, "violet"],
+    ["total_costs", is ? is.cost_of_sales + is.operating_expenses : null, TrendingDown, "amber"],
+    ["net_income", is?.net_profit, Coins, "green"],
+    ["cash_balance", cash, Wallet, "blue"],
+  ];
+  return (
+    <div className="nx-kpis">
+      {cards.map(([k, v, Ico, tone]) => (
+        <section key={k} className="nx-panel nx-kpi">
+          <span className={`nx-kpi-icon ${tone}`}><Ico size={18} strokeWidth={1.7} /></span>
+          <h3>{t(k)}</h3>
+          <div className="nx-kpi-value">{v === null || v === undefined ? "…" : fmt(v)}<span>KWD</span></div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function RecentJournals({ brandId, from, to, t, open }: { brandId: number; from: string; to: string; t: T; open: () => void }) {
+  const [rows, setRows] = useState<Journal[]>([]);
+  useEffect(() => {
+    apiGet(`/api/accounting/journals?brand_id=${brandId}&date_from=${from}&date_to=${to}&page_size=6`).then(d => setRows((d.rows || []).slice(0, 6))).catch(() => undefined);
+  }, [brandId, from, to]);
+  return (
+    <section className="nx-panel mb-4" style={{ overflow: "hidden" }}>
+      <div className="nx-panel-head">
+        <div><h2>{t("recent")}</h2><p>{t("recent_sub")}</p></div>
+        <button className="nx-btn" onClick={open}>{t("view_all")}<ChevronRight size={14} /></button>
+      </div>
+      <table style={{ border: 0, borderRadius: 0 }}>
+        <thead><tr><th className={th}>{t("no")}</th><th className={th}>{t("description")}</th><th className={th}>{t("date")}</th><th className={th}>{t("status")}</th><th className={th + " text-end"}>{t("total")} (KWD)</th></tr></thead>
+        <tbody>
+          {rows.map(j => (
+            <tr key={j.id}>
+              <td className={td}><span className="nx-entry">JE-{j.number}</span></td>
+              <td className={td}><div className="font-semibold">{j.description}</div><div className="text-[11px] text-gray-500">{j.source}</div></td>
+              <td className={td + " whitespace-nowrap text-gray-500"}>{j.date}</td>
+              <td className={td}>{j.is_active ? <span className="nx-status ok"><i />{t("posted")}</span> : <span className="nx-status draft"><i />{t("reversed")}</span>}</td>
+              <td className={num + " font-bold"}>{fmt(j.total)}</td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td className={td + " text-center text-gray-500"} colSpan={5}>—</td></tr>}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function OverviewTab({ ov, brandId, from, to, lang, openJournals, t, reload, setErr }: { ov: Overview; brandId: number; from: string; to: string; lang: string; openJournals: () => void; t: T; reload: () => void; setErr: (s: string) => void }) {
   const [start, setStart] = useState(ov.start_date || "");
   const [auto, setAuto] = useState(ov.auto_sync);
   const [ids, setIds] = useState<number[]>(ov.user_ids);
@@ -192,13 +277,17 @@ function OverviewTab({ ov, t, reload, setErr }: { ov: Overview; t: T; reload: ()
   };
   const res = ov.last_sync_result as { posted?: number; reposted?: number; reversed?: number; unchanged?: number; skipped?: string[] } | null;
   return (
+    <>
+    <Kpis brandId={brandId} from={from} to={to} lang={lang} t={t} />
+    <RecentJournals brandId={brandId} from={from} to={to} t={t} open={openJournals} />
     <div className="grid md:grid-cols-2 gap-4">
-      <div className="border rounded p-3 space-y-2">
+      <div className="border rounded p-4 space-y-2">
+        <h2 className="font-bold text-base">{t("settings")}</h2>
         {ov.brands.map(b => <div key={b.id} className="flex justify-between"><span>{b.name_en} / {b.name_ar}</span><span>{b.journals} {t("journals_count")}</span></div>)}
         <div className="text-sm text-gray-600">{t("last_sync")}: {ov.last_sync_at ? new Date(ov.last_sync_at).toLocaleString() : "-"}</div>
         {res && <div className="text-sm">+{res.posted || 0} / ↻{res.reposted || 0} / ↶{res.reversed || 0} / ={res.unchanged || 0}{res.skipped && res.skipped.length ? ` / ! ${res.skipped.join(", ")}` : ""}</div>}
       </div>
-      <div className="border rounded p-3 space-y-2">
+      <div className="border rounded p-4 space-y-2">
         <div className="text-sm text-gray-600">{t("test_note")}</div>
         <label className="block text-sm">{t("start_date")}<input type="date" className="border rounded px-2 py-1 ms-2" value={start} onChange={e => setStart(e.target.value)} /></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />{t("auto_sync")}</label>
@@ -217,6 +306,7 @@ function OverviewTab({ ov, t, reload, setErr }: { ov: Overview; t: T; reload: ()
         </div>
       </div>
     </div>
+    </>
   );
 }
 
@@ -342,7 +432,7 @@ function TrialTab({ q: q0, t, nm }: { q: string; t: T; nm: NM }) {
   if (!d) return null;
   return (
     <div className="space-y-2">
-      <div className="flex justify-between"><span className={d.balanced ? "text-emerald-700" : "text-red-700 font-bold"}>{d.balanced ? t("balanced") : t("not_balanced")}</span><div className="flex items-center gap-3"><DetailToggle on={detail} set={setDetail} t={t} /><Toolbar excel={`/api/accounting/export/trial-balance?${q}`} filename="Trial_Balance.xlsx" /></div></div>
+      <div className="flex justify-between"><span className={`nx-status ${d.balanced ? "ok" : "bad"}`}><i />{d.balanced ? t("balanced") : t("not_balanced")}</span><div className="flex items-center gap-3"><DetailToggle on={detail} set={setDetail} t={t} /><Toolbar excel={`/api/accounting/export/trial-balance?${q}`} filename="Trial_Balance.xlsx" /></div></div>
       <table className="w-full text-sm border-collapse">
         <thead><tr><th className={th}>{t("code")}</th><th className={th}>{t("account")}</th><th className={th}>{t("opening")} {t("debit")}</th><th className={th}>{t("opening")} {t("credit")}</th><th className={th}>{t("debit")}</th><th className={th}>{t("credit")}</th><th className={th}>{t("closing")} {t("debit")}</th><th className={th}>{t("closing")} {t("credit")}</th></tr></thead>
         <tbody>
@@ -515,7 +605,7 @@ function ReconcileTab({ q, t, nm }: { q: string; t: T; nm: NM }) {
   if (!d) return null;
   return (
     <div className="space-y-2">
-      <div className="flex justify-between"><span className={d.all_matched ? "text-emerald-700 font-semibold" : "text-red-700 font-bold"}>{d.all_matched ? t("matched") : t("not_matched")}</span><Toolbar /></div>
+      <div className="flex justify-between"><span className={`nx-status ${d.all_matched ? "ok" : "bad"}`}><i />{d.all_matched ? t("matched") : t("not_matched")}</span><Toolbar /></div>
       <table className="w-full text-sm border-collapse">
         <thead><tr><th className={th}>{t("item")}</th><th className={th}></th><th className={th}>{t("system")}</th><th className={th}>{t("ledger_col")}</th><th className={th}>{t("difference")}</th></tr></thead>
         <tbody>

@@ -1,0 +1,69 @@
+/* Accounting module styled after the Nexera ERP accounting workspace. */
+.nx {
+  --ink: #181832; --muted: #65677e; --violet: #6046db; --border: #e9e8f1;
+  color: var(--ink); font-family: Inter, 'Segoe UI', -apple-system, sans-serif;
+  display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: 22px; align-items: start;
+}
+.nx-nav { position: sticky; top: 12px; background: #171629; color: #f8f7ff; border-radius: 14px; padding: 18px 12px; }
+.nx-brand { display: flex; align-items: center; gap: 9px; margin: 0 6px 18px; font-size: 18px; font-weight: 750; letter-spacing: -0.5px; }
+.nx-brand small { color: #b2a4ff; font-size: 12px; font-weight: 700; }
+.nx-mark { width: 30px; height: 30px; border-radius: 9px; background: #6f56f1; display: grid; place-items: center; box-shadow: inset 0 0 0 1px #ffffff36; }
+.nx-company { display: grid; gap: 2px; padding: 9px 10px; margin-bottom: 18px; background: #242239; border: 1px solid #35324d; border-radius: 10px; }
+.nx-company label { color: #b3aec8; font-size: 10px; }
+.nx-company select, .nx-company span { appearance: none; background: transparent; border: 0; color: #fff; font-size: 13px; font-weight: 650; padding: 0; min-height: 0; }
+.nx-company option { background: #242239; color: #fff; }
+.nx-label { color: #aaa5bf; margin: 14px 10px 7px; text-transform: uppercase; letter-spacing: 0.11em; font-size: 10px; font-weight: 700; }
+.nx-item { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; padding: 9px 10px; margin-bottom: 3px; border-radius: 8px;
+  color: #c5c0d7; background: transparent; text-align: start; font-size: 13px; font-weight: 550; transition: background .16s, color .16s; }
+.nx-item:hover { color: #fff; background: #26243c; }
+.nx-item.active { background: #363052; color: #ede8ff; box-shadow: inset 3px 0 #a18aff; }
+[dir="rtl"] .nx-item.active { box-shadow: inset -3px 0 #a18aff; }
+.nx-item.active svg { color: #c5b5ff; }
+.nx-main { min-width: 0; }
+.nx-crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+.nx-crumb strong { color: var(--ink); font-weight: 650; }
+.nx-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.nx-heading h1 { font-size: clamp(26px, 3vw, 38px); font-weight: 750; letter-spacing: -0.045em; line-height: 1.1; }
+.nx-heading p { margin-top: 6px; font-size: 14px; color: var(--muted); }
+.nx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nx-field { min-height: 39px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid var(--border); background: #fff;
+  border-radius: 8px; font-size: 12px; font-weight: 650; color: #39364e; }
+.nx-field input, .nx-field select { border: 0 !important; background: transparent !important; min-height: 0 !important; padding: 6px 0 !important; font-size: 12px; font-weight: 650; color: inherit; }
+.nx .nx-btn { min-height: 39px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 13px; border-radius: 8px;
+  font-size: 12px; font-weight: 650; border: 1px solid var(--border); background: #fff; white-space: nowrap; }
+.nx .nx-btn.primary { background: var(--violet); border-color: var(--violet); color: #fff; box-shadow: 0 3px 7px #6046db29; }
+.nx .nx-btn.primary:hover { background: #5035c6; }
+.nx .nx-btn:disabled { opacity: .55; }
+.nx-panel, .nx-content .border.rounded { background: #fff; border: 1px solid var(--border) !important; border-radius: 13px !important; box-shadow: 0 2px 4px #1b164604; }
+.nx-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; }
+.nx-panel-head h2 { font-size: 16px; font-weight: 750; letter-spacing: -0.025em; }
+.nx-panel-head p { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.nx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin-bottom: 17px; }
+.nx-kpi { padding: 15px 16px 17px; }
+.nx-kpi-icon { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 8px; margin-bottom: 14px; }
+.nx-kpi-icon.violet { background: #eee9ff; color: #6445cf; } .nx-kpi-icon.amber { background: #fff2d9; color: #88560c; }
+.nx-kpi-icon.green { background: #e5f7ed; color: #28784f; } .nx-kpi-icon.blue { background: #e8efff; color: #365bb7; }
+.nx-kpi h3 { font-size: 12px; color: var(--muted); font-weight: 650; margin-bottom: 5px; }
+.nx-kpi-value { font-size: clamp(16px, 1.8vw, 26px); font-weight: 750; letter-spacing: -0.045em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nx-kpi-value span { font-size: 9px; color: var(--muted); letter-spacing: .02em; margin-inline-start: 4px; }
+.nx-status { display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; padding: 4px 9px; font-size: 11px; font-weight: 700; background: #eeeaf8; color: #5d5374; }
+.nx-status i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.nx-status.ok { background: #e9f8ef; color: #226b44; } .nx-status.bad { background: #fde8e8; color: #9b1c1c; } .nx-status.draft { background: #fff3dc; color: #81520c; }
+.nx-content { font-size: 13px; }
+.nx-content table { width: 100%; background: #fff; border: 1px solid var(--border); border-radius: 13px; border-collapse: separate; border-spacing: 0; overflow: hidden; font-size: 12px; }
+.nx-content table table { border: 0; border-radius: 0; background: transparent; }
+.nx-th { padding: 10px 14px; color: #5f6076; background: #f8f8fc; font-weight: 650; white-space: nowrap; text-align: start; border-bottom: 1px solid #efedf6; }
+.nx-td { padding: 9px 14px; border-bottom: 1px solid #f0eef6; }
+.nx-td.numeric { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nx-content tbody tr:hover { background: #fbfaff; }
+.nx-content tr.font-bold > td, .nx-content tr.font-semibold > td { background: #f8f8fc; }
+.nx-content tr.bg-gray-50 > td, .nx-content tr.bg-blue-50 > td { background: #f6f4ff; color: #3d2f8f; }
+.nx-content tr.bg-emerald-50 > td, .nx-content tr.bg-emerald-100 > td { background: #e9f8ef; color: #1d5c3a; }
+.nx-content input:not([type=checkbox]), .nx-content select { border: 1px solid var(--border); border-radius: 8px; min-height: 36px; padding: 0 10px; background: #fff; }
+.nx-content button.px-3 { min-height: 36px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 12px; font-weight: 650; padding: 0 13px; }
+.nx-content button.bg-blue-600, .nx-content button.bg-emerald-600 { background: var(--violet); border-color: var(--violet); color: #fff; }
+.nx-content button.bg-red-600 { background: #c0392b; border-color: #c0392b; color: #fff; }
+.nx-entry { color: var(--violet); font-weight: 700; }
+@media (max-width: 1100px) { .nx { grid-template-columns: 1fr; } .nx-nav { position: static; } .nx-nav nav { display: flex; flex-wrap: wrap; gap: 4px; } .nx-label { display: none; } .nx-item { width: auto; } }
+@media (max-width: 900px) { .nx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .nx { display: block; } .nx-nav, .nx-actions, .nx-crumb { display: none; } .nx-content table { border-radius: 0; } }

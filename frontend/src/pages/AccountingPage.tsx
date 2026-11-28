@@ -23,8 +23,7 @@ type PartyOpt = { party: string; kind: string; kind_name: string; kind_name_ar: 
 type PartyRow = PartyOpt & { debit: number; credit: number; balance: number; last_date: string | null; accounts: string[] };
 type TBRow = { account_id: number; code: string; name: string; name_ar: string | null; opening_dr: number; opening_cr: number; debit: number; credit: number; closing_dr: number; closing_cr: number };
 
-const TABS = ["overview", "journals", "trial", "ledger", "payables", "receivables", "income", "balance", "reconcile", "stock", "accounts", "mapping"] as const;
-type Tab = typeof TABS[number];
+type Tab = "overview" | "journals" | "trial" | "ledger" | "payables" | "receivables" | "income" | "balance" | "reconcile" | "stock" | "accounts" | "mapping";
 const NAV: { group: string; tabs: [Tab, typeof LayoutGrid][] }[] = [
   { group: "workspace", tabs: [["overview", LayoutGrid]] },
   { group: "ledger_group", tabs: [["journals", BookOpen], ["accounts", Layers], ["ledger", ScrollText], ["trial", ChartColumn]] },

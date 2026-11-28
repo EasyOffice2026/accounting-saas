@@ -74,7 +74,7 @@ export default function Layout() {
       <aside className={`
         fixed inset-y-0 z-30 w-64 flex flex-col bg-gradient-to-b from-emerald-700 to-emerald-900
         text-white transform transition-transform ${focus ? "" : "md:relative md:translate-x-0"}
-        ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
+        ${isAr ? "right-0" : "left-0"} ${sidebarOpen ? "translate-x-0" : isAr ? "translate-x-full" : "-translate-x-full"}
       `}>
         <div className="p-4 pb-2">
           <h1 className="text-xl font-bold">{selectedBrand ? brandLabel : t("app_name")}</h1>

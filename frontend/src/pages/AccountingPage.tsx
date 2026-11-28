@@ -66,7 +66,7 @@ const L: Record<string, [string, string]> = {
   back: ["Back to list", "رجوع للقائمة"], control: ["Account total vs parties", "إجمالي الحساب مقابل الأطراف"], unallocated: ["Not assigned to a party", "غير مخصص لطرف"],
   parties_ok: ["Parties add up to the account totals", "مجموع الأطراف يطابق أرصدة الحسابات"], parties_diff: ["Some entries have no party", "توجد قيود بدون طرف"],
   hide_zero: ["Hide zero balances", "إخفاء الأرصدة الصفرية"], no_party: ["No party", "بدون طرف"],
-  area_cash_box: ["Cash box", "الصندوق"], area_channel: ["Payment channel", "قناة الدفع"], area_sales: ["Sales", "المبيعات"], area_expenses: ["Expenses", "المصروفات"],
+  area_cash_box: ["Cash box", "الصندوق"], area_channel: ["Payment channel", "قناة الدفع"], area_sales: ["Sales", "المبيعات"], area_expenses: ["Expenses", "المصروفات"], area_contracts: ["Contracts", "العقود"],
 };
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "" : Number(n).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
@@ -346,7 +346,7 @@ function JournalsTab({ brandId, from, to, t, nm, postable, branches, branchName,
           {rows.map(j => (
             <Fragment key={j.id}>
               <tr className={`cursor-pointer hover:bg-gray-50 ${j.is_active || j.reversal_of ? "" : "text-gray-400 line-through"}`} onClick={() => setOpen(open === j.id ? null : j.id)}>
-                <td className={td}>{j.number}</td><td className={td}>{j.date}</td><td className={td}>{j.description}</td>
+                <td className={td}>{j.number}</td><td className={td + " whitespace-nowrap"}>{j.date}</td><td className={td}>{j.description}</td>
                 <td className={td}>{j.source_key || j.source}</td><td className={num}>{fmt(j.total)}</td>
                 <td className={td}>{!j.source_key && j.is_active && !j.reversal_of ? <button className="text-red-600 print:hidden" onClick={e => { e.stopPropagation(); reverse(j.id); }}>{t("reverse")}</button> : (!j.is_active && !j.reversal_of ? t("reversed") : "")}</td>
               </tr>
@@ -465,7 +465,7 @@ function LedgerTab({ brandId, from, to, branchId, lang, postable, t, nm, branchN
           <thead><tr><th className={th}>{t("date")}</th><th className={th}>{t("no")}</th><th className={th}>{t("description")}</th>{multi && <th className={th}>{t("account")}</th>}<th className={th}>{t("branch")}</th><th className={th}>{t("debit")}</th><th className={th}>{t("credit")}</th><th className={th}>{t("balance_col")}</th></tr></thead>
           <tbody>
             <tr className="italic"><td className={td} colSpan={multi ? 7 : 6}>{t("opening")}</td><td className={num}>{fmt(d.opening)}</td></tr>
-            {d.rows.map((r, i) => <tr key={i}><td className={td}>{r.date}</td><td className={td}>{r.number}</td><td className={td}>{r.description}</td>{multi && <td className={td}>{r.code} {nm(r)}</td>}<td className={td}>{branchName(r.branch_id)}</td><td className={num}>{r.debit ? fmt(r.debit) : ""}</td><td className={num}>{r.credit ? fmt(r.credit) : ""}</td><td className={num}>{fmt(r.balance)}</td></tr>)}
+            {d.rows.map((r, i) => <tr key={i}><td className={td + " whitespace-nowrap"}>{r.date}</td><td className={td}>{r.number}</td><td className={td}>{r.description}</td>{multi && <td className={td}>{r.code} {nm(r)}</td>}<td className={td}>{branchName(r.branch_id)}</td><td className={num}>{r.debit ? fmt(r.debit) : ""}</td><td className={num}>{r.credit ? fmt(r.credit) : ""}</td><td className={num}>{fmt(r.balance)}</td></tr>)}
             <tr className="font-bold"><td className={td} colSpan={multi ? 5 : 4}>{t("total")}</td><td className={num}>{fmt(d.debit)}</td><td className={num}>{fmt(d.credit)}</td><td className={num}>{fmt(d.closing)}</td></tr>
           </tbody>
         </table>
@@ -495,7 +495,7 @@ function PartiesTab({ brandId, side, from, to, lang, t, nm, branchName }: { bran
           <thead><tr><th className={th}>{t("date")}</th><th className={th}>{t("no")}</th><th className={th}>{t("description")}</th><th className={th}>{t("account")}</th><th className={th}>{t("branch")}</th><th className={th}>{t("debit")}</th><th className={th}>{t("credit")}</th><th className={th}>{t("balance_col")}</th></tr></thead>
           <tbody>
             <tr className="italic"><td className={td} colSpan={7}>{t("opening")}</td><td className={num}>{fmt(pl.opening)}</td></tr>
-            {pl.rows.map((r, i) => <tr key={i}><td className={td}>{r.date}</td><td className={td}>{r.number}</td><td className={td}>{r.description}</td><td className={td}>{r.code}</td><td className={td}>{branchName(r.branch_id)}</td><td className={num}>{r.debit ? fmt(r.debit) : ""}</td><td className={num}>{r.credit ? fmt(r.credit) : ""}</td><td className={num}>{fmt(r.balance)}</td></tr>)}
+            {pl.rows.map((r, i) => <tr key={i}><td className={td + " whitespace-nowrap"}>{r.date}</td><td className={td}>{r.number}</td><td className={td}>{r.description}</td><td className={td}>{r.code}</td><td className={td}>{branchName(r.branch_id)}</td><td className={num}>{r.debit ? fmt(r.debit) : ""}</td><td className={num}>{r.credit ? fmt(r.credit) : ""}</td><td className={num}>{fmt(r.balance)}</td></tr>)}
             <tr className="font-bold"><td className={td} colSpan={5}>{t("total")}</td><td className={num}>{fmt(pl.debit)}</td><td className={num}>{fmt(pl.credit)}</td><td className={num}>{fmt(pl.closing)}</td></tr>
           </tbody>
         </table>

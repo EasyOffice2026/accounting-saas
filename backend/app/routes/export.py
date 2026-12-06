@@ -120,7 +120,8 @@ def _excel_response(header: List[str], data: List[list], filename: str, summary_
     )
 
 
-def _pdf_response(header: List[str], data: List[list], filename: str, title: str = "", summary_rows: int = 0, lang: str = "en"):
+def _pdf_response(header: List[str], data: List[list], filename: str, title: str = "", summary_rows: int = 0, lang: str = "en",
+                  col_weights: Optional[List[float]] = None):
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib import colors
     from reportlab.lib.units import mm
@@ -166,20 +167,22 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
         s = s[:max_len] + ".." if len(s) > max_len else s
         return _shape(s)
 
+    weights = col_weights or [1] * len(header)
     table_data = [[_shape(h) for h in header]]
     for row in data:
-        table_data.append([trunc(v) for v in row])
+        table_data.append([trunc(v, 25 if weights[i] <= 1 else 40) for i, v in enumerate(row)])
     if is_ar:
         table_data = [list(reversed(r)) for r in table_data]
+        weights = list(reversed(weights))
 
     if not table_data or len(table_data) < 2:
         table_data.append(["No data"] + [""] * (len(header) - 1))
 
     num_cols = len(header)
     avail_width = page_size[0] - 20 * mm
-    col_width = avail_width / num_cols
+    col_widths = [avail_width * w / sum(weights) for w in weights]
 
-    t = Table(table_data, colWidths=[col_width] * num_cols, repeatRows=1)
+    t = Table(table_data, colWidths=col_widths, repeatRows=1)
     style_cmds = [
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2E7D32")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -228,11 +231,12 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
 
 
 def _respond(fmt: str, header: List[str], data: List[list], filename: str, title: str = "",
-             summary_rows: int = 0, lang: str = "en"):
+             summary_rows: int = 0, lang: str = "en", col_weights: Optional[List[float]] = None):
     if fmt == "excel":
         return _excel_response(header, data, filename, summary_rows=summary_rows)
     elif fmt == "pdf":
-        return _pdf_response(header, data, filename, title, summary_rows=summary_rows, lang=lang)
+        return _pdf_response(header, data, filename, title, summary_rows=summary_rows, lang=lang,
+                             col_weights=col_weights)
     return _csv_response(header, data, filename)
 
 
@@ -371,12 +375,12 @@ def _salary_data(db, user, month, lang: str = "en", brand_id=None):
         header = ["الشهر", "رقم الموظف", "الاسم", "المنصب", "الفرع", "أيام العمل",
                   "الراتب الأساسي", "حافز", "مكافأة", "راتب الإجازة", "تذكرة", "عمل إضافي",
                   "إجمالي البدلات", "خصم الغياب", "خصم القرض", "الغرامة",
-                  "خصم آخر", "إجمالي الخصومات", "صافي الراتب", "طريقة الدفع", "الحالة"]
+                  "خصم آخر", "إجمالي الخصومات", "صافي الراتب", "طريقة الدفع", "رقم الحساب البنكي (IBAN)", "الحالة"]
     else:
         header = ["Month", "Staff No.", "Name", "Position", "Branch", "Days Worked",
                   "Basic Salary", "Incentive", "Bonus", "Leave Salary", "Ticket", "Overtime",
                   "Total Allowances", "Absence Deduction", "Loan Deduction", "Penalty",
-                  "Other Deduction", "Total Deductions", "Net Salary", "Payment Method", "Status"]
+                  "Other Deduction", "Total Deductions", "Net Salary", "Payment Method", "Bank Account (IBAN)", "Status"]
     data = []
     # Accumulators for totals
     sum_basic = 0
@@ -421,7 +425,7 @@ def _salary_data(db, user, month, lang: str = "en", brand_id=None):
             incentive, bonus, leave_sal, ticket, overtime,
             allowances, absence_ded, loan_ded, penalty,
             other_ded, deductions, net,
-            r.payment_method or "", r.status,
+            r.payment_method or "", (emp.iban or "") if emp else "", r.status,
         ])
         sum_basic += r.basic_salary or 0
         sum_incentive += incentive
@@ -454,20 +458,20 @@ def _salary_data(db, user, month, lang: str = "en", brand_id=None):
             round(sum_allowances, 3),
             round(sum_absence_ded, 3), round(sum_loan_ded, 3), round(sum_penalty, 3),
             round(sum_other_ded, 3), round(sum_deductions, 3), round(sum_net, 3),
-            "", "",
+            "", "", "",
         ])
         # Append on-hold and payable summary rows
         data.append([
             "", "", payable_label, "", "", "",
             "", "", "", "", "", "",
             "", "", "", "", "", "", round(sum_payable, 3),
-            "", "pending",
+            "", "", "pending",
         ])
         data.append([
             "", "", hold_label, "", "", "",
             "", "", "", "", "", "",
             "", "", "", "", "", "", round(sum_on_hold, 3),
-            "", "on_hold",
+            "", "", "on_hold",
         ])
     return header, data
 
@@ -867,7 +871,9 @@ def export_salary(fmt: str, month: Optional[str] = None, lang: Optional[str] = N
     language = lang or "en"
     header, data = _salary_data(db, user, month, lang=language, brand_id=brand_id)
     title = f"كشف الرواتب - {month or 'الكل'}" if language == "ar" else f"Salary Sheet - {month or 'All'}"
-    return _respond(fmt, header, data, f"salary_{month or 'all'}", title, summary_rows=3)
+    weights = [1] * len(header)
+    weights[-2] = 5
+    return _respond(fmt, header, data, f"salary_{month or 'all'}", title, summary_rows=3, col_weights=weights)
 
 
 # ── Purchase Order PDF ───────────────────────────────────────────────

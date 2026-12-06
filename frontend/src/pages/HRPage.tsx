@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiPost, apiFetch, apiDownload } from "../contexts/api";
 import OvertimeTab from "../components/OvertimeTab";
+import EmployeeSelect from "../components/EmployeeSelect";
 import ChannelSelect, { useChannels, needsChannel, CHANNEL_START_DATE } from "../components/ChannelSelect";
 
 interface Branch { id: number; name: string; name_ar?: string; }
@@ -1657,10 +1658,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("employee")}</label>
-                  <select name="employee_id" required className="w-full px-3 py-2 border rounded-lg text-sm">
-                    <option value="">{t("select_employee")}</option>
-                    {employees.map(e => <option key={e.id} value={e.id}>{e.name_ar || e.name}</option>)}
-                  </select>
+                  <EmployeeSelect employees={employees} required />
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("from_branch")}</label>
@@ -1767,10 +1765,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("employee")}</label>
-                  <select name="employee_id" required defaultValue={editingLoan?.employee_id || ""} className="w-full px-3 py-2 border rounded-lg text-sm">
-                    <option value="">{t("select_employee")}</option>
-                    {employees.map(e => <option key={e.id} value={e.id}>{e.name_ar || e.name}</option>)}
-                  </select>
+                  <EmployeeSelect employees={employees} required defaultValue={editingLoan?.employee_id || ""} />
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("loan_type_label")}</label>
@@ -2013,14 +2008,11 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("employee")}</label>
-                  <select name="employee_id" required defaultValue={editingBenefit?.employee_id || ""} onChange={e => {
-                    setBenefitEmp(e.target.value);
-                    const be = employees.find(x => String(x.id) === e.target.value);
+                  <EmployeeSelect employees={employees} required value={benefitEmp} onChange={id => {
+                    setBenefitEmp(id);
+                    const be = employees.find(x => String(x.id) === id);
                     if (benefitCalc === "days") setBenefitAmount(be && benefitDays !== "" ? ((be.actual_salary || 0) / 30 * (parseFloat(benefitDays) || 0)).toFixed(3) : "");
-                  }} className="w-full px-3 py-2 border rounded-lg text-sm">
-                    <option value="">{t("select_employee")}</option>
-                    {employees.map(e => <option key={e.id} value={e.id}>{e.name_ar || e.name}</option>)}
-                  </select>
+                  }} />
                   {(() => { const be = employees.find(x => String(x.id) === (benefitEmp || String(editingBenefit?.employee_id || ""))); return be ? (
                     <p className="text-xs text-gray-600 mt-1">{t("monthly_salary")}: KD {(be.actual_salary || 0).toFixed(3)} · {t("daily_rate")}: KD {((be.actual_salary || 0) / 30).toFixed(3)}</p>) : null; })()}
                 </div>
@@ -2167,17 +2159,11 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("employee")}</label>
-                  <select name="employee_id" required defaultValue={editingDeduction?.employee_id || ""}
-                    onChange={(e) => {
-                      const empId = Number(e.target.value);
-                      setDedSelectedEmpId(empId || null);
-                      setDedDays(0);
-                      setDedAmount(0);
-                    }}
-                    className="w-full px-3 py-2 border rounded-lg text-sm">
-                    <option value="">{t("select_employee")}</option>
-                    {employees.map(e => <option key={e.id} value={e.id}>{e.name_ar || e.name}</option>)}
-                  </select>
+                  <EmployeeSelect employees={employees} required value={dedSelectedEmpId ? String(dedSelectedEmpId) : ""} onChange={id => {
+                    setDedSelectedEmpId(Number(id) || null);
+                    setDedDays(0);
+                    setDedAmount(0);
+                  }} />
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("category")}</label>
@@ -2308,12 +2294,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
               }}>
               <div>
                 <label className="block text-xs mb-1">{t("employee")}</label>
-                <select name="employee_id" required defaultValue={editingLeave?.employee_id || ""} className="w-full border rounded px-2 py-1.5 text-sm">
-                  <option value="">{t("select")}</option>
-                  {employees.map(em => (
-                    <option key={em.id} value={em.id}>{em.name_ar || em.name}</option>
-                  ))}
-                </select>
+                <EmployeeSelect employees={employees} required defaultValue={editingLeave?.employee_id || ""} className="w-full border rounded px-2 py-1.5 text-sm" />
               </div>
               <div>
                 <label className="block text-xs mb-1">{t("leave_type")}</label>

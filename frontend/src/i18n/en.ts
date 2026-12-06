@@ -496,6 +496,7 @@ export default {
   pending_approval: "Pending",
   confirm_reject: "Are you sure you want to reject this transaction?",
   select_employee: "Select Employee",
+  no_matching_employee: "No matching employee",
   // HR - Advance/Loan
   advance_loan: "Advance / Loan",
   loan_type_label: "Type",

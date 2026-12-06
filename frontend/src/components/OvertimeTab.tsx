@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiPost, apiFetch, apiDownload } from "../contexts/api";
+import EmployeeSelect from "./EmployeeSelect";
 
 interface Emp { id: number; name: string; name_ar: string; actual_salary: number; }
 interface OtRecord {
@@ -82,10 +83,7 @@ export default function OvertimeTab({ employees, brandId, canApprove, readOnly, 
         <form key={editing?.id ?? "new"} onSubmit={submit} className="bg-white p-6 rounded-xl shadow-sm border mb-6 space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             <div><label className="block text-sm font-medium mb-1">{t("employee")}</label>
-              <select name="employee_id" required value={formEmp} onChange={e => setFormEmp(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm">
-                <option value="">{t("select_employee")}</option>
-                {employees.map(e => <option key={e.id} value={e.id}>{name(e.id)}</option>)}
-              </select></div>
+              <EmployeeSelect employees={employees} required value={formEmp} onChange={setFormEmp} /></div>
             <div><label className="block text-sm font-medium mb-1">{t("date")}</label>
               <input type="date" name="ot_date" required defaultValue={editing?.date ?? ""} className="w-full px-3 py-2 border rounded-lg text-sm" /></div>
             <div><label className="block text-sm font-medium mb-1">{t("salary_month")}</label>

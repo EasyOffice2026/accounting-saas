@@ -496,6 +496,7 @@ export default {
   pending_approval: "بانتظار الموافقة",
   confirm_reject: "هل أنت متأكد من رفض هذه المعاملة؟",
   select_employee: "اختر الموظف",
+  no_matching_employee: "لا يوجد موظف مطابق",
   // HR - Advance/Loan
   advance_loan: "سلفة / قرض",
   loan_type_label: "النوع",

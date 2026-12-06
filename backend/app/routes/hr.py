@@ -802,6 +802,9 @@ def generate_monthly_payroll(
         if existing:
             # Update existing pending record with latest calculations
             sp = existing
+            if user.role == "hr_officer" and round(sp.net_salary or 0, 3) != round(net, 3):
+                sp.needs_approval = True
+                sp.approval_status = "pending_approval"
             sp.branch_id = emp.branch_id
             sp.basic_salary = emp.actual_salary
             sp.total_days = total_days
@@ -853,12 +856,11 @@ def generate_monthly_payroll(
                 payment_method=emp.salary_transfer_method or "cash",
                 status="pending",
             )
+            if user.role == "hr_officer":
+                sp.needs_approval = True
+                sp.approval_status = "pending_approval"
             db.add(sp)
             created += 1
-    if user.role == "hr_officer":
-        db.flush()
-        db.query(SalaryPayment).filter(SalaryPayment.month == month, SalaryPayment.status != "paid").update(
-            {"needs_approval": True, "approval_status": "pending_approval"}, synchronize_session=False)
     db.commit()
     return {"message": f"Generated {created} new, updated {updated} existing salary records for {month}"}
 

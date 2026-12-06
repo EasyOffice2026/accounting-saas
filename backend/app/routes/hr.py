@@ -675,8 +675,8 @@ def generate_monthly_payroll(
     updated = 0
     skipped_resigned = []
     for emp in employees:
-        # Skip employees whose last working date is before this payroll month
-        if emp.last_working_date and emp.last_working_date < p_start:
+        # Skip employees who left before, or joined after, this payroll month
+        if (emp.last_working_date and emp.last_working_date < p_start) or (emp.join_date and emp.join_date > p_end):
             # Also clean up any existing pending salary record for this month
             old_rec = db.query(SalaryPayment).filter(
                 SalaryPayment.employee_id == emp.id,

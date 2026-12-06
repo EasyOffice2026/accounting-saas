@@ -122,7 +122,7 @@ def _excel_response(header: List[str], data: List[list], filename: str, summary_
 
 def _pdf_response(header: List[str], data: List[list], filename: str, title: str = "", summary_rows: int = 0, lang: str = "en",
                   col_weights: Optional[List[float]] = None):
-    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.pagesizes import A3, A4, landscape
     from reportlab.lib import colors
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
@@ -147,7 +147,7 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
 
     is_ar = lang == "ar"
     buf = io.BytesIO()
-    page_size = landscape(A4) if len(header) > 8 else A4
+    page_size = landscape(A3) if len(header) > 20 else landscape(A4) if len(header) > 8 else A4
     doc = SimpleDocTemplate(buf, pagesize=page_size,
                             leftMargin=10 * mm, rightMargin=10 * mm,
                             topMargin=15 * mm, bottomMargin=15 * mm)
@@ -168,7 +168,16 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
         return _shape(s)
 
     weights = col_weights or [1] * len(header)
-    table_data = [[_shape(h) for h in header]]
+    hdr_style = ParagraphStyle("hdr", fontName="DejaVuSans-Bold", fontSize=7, leading=8.5,
+                               alignment=1, textColor=colors.white)
+
+    def hdr_cell(h):
+        h = str(h)
+        if any("\u0600" <= ch <= "\u06FF" for ch in h):
+            return _shape(h)
+        return Paragraph(h.replace("&", "&amp;").replace("<", "&lt;"), hdr_style)
+
+    table_data = [[hdr_cell(h) for h in header]]
     for row in data:
         table_data.append([trunc(v, 25 if weights[i] <= 1 else 40) for i, v in enumerate(row)])
     if is_ar:
@@ -196,6 +205,8 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F5F5F5")]),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
     ]
 
     # Highlight summary rows at the bottom
@@ -425,7 +436,7 @@ def _salary_data(db, user, month, lang: str = "en", brand_id=None):
             incentive, bonus, leave_sal, ticket, overtime,
             allowances, absence_ded, loan_ded, penalty,
             other_ded, deductions, net,
-            r.payment_method or "", (emp.iban or "") if emp else "", r.status,
+            r.payment_method or "", "".join((emp.iban or "").split()) if emp else "", r.status,
         ])
         sum_basic += r.basic_salary or 0
         sum_incentive += incentive
@@ -872,7 +883,7 @@ def export_salary(fmt: str, month: Optional[str] = None, lang: Optional[str] = N
     header, data = _salary_data(db, user, month, lang=language, brand_id=brand_id)
     title = f"كشف الرواتب - {month or 'الكل'}" if language == "ar" else f"Salary Sheet - {month or 'All'}"
     weights = [1] * len(header)
-    weights[-2] = 5
+    weights[2], weights[3], weights[-2] = 2.5, 1.5, 3
     return _respond(fmt, header, data, f"salary_{month or 'all'}", title, summary_rows=3, col_weights=weights)
 
 

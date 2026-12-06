@@ -7,8 +7,8 @@ interface OtRecord {
   id: number; employee_id: number; date: string; month: string; hours: number; ot_type: string;
   rate_multiplier: number; hourly_rate: number; amount: number; notes: string; approval_status: string;
 }
-const OT_TYPES = ["weekday", "night", "rest_day", "holiday"] as const;
-const MULT: Record<string, number> = { weekday: 1.25, night: 1.5, rest_day: 2, holiday: 2 };
+const OT_TYPES = ["flat", "weekday", "night", "rest_day", "holiday"] as const;
+const MULT: Record<string, number> = { flat: 1, weekday: 1.25, night: 1.5, rest_day: 2, holiday: 2 };
 const fmt = (n: number) => (n || 0).toFixed(3);
 
 export default function OvertimeTab({ employees, brandId, canApprove, readOnly, onApproval }: {
@@ -23,7 +23,7 @@ export default function OvertimeTab({ employees, brandId, canApprove, readOnly, 
   const [editing, setEditing] = useState<OtRecord | null>(null);
   const [formEmp, setFormEmp] = useState("");
   const [formHours, setFormHours] = useState("");
-  const [formType, setFormType] = useState("weekday");
+  const [formType, setFormType] = useState("flat");
 
   const query = useCallback(() => {
     const p = new URLSearchParams();
@@ -42,7 +42,7 @@ export default function OvertimeTab({ employees, brandId, canApprove, readOnly, 
 
   const open = (r: OtRecord | null) => {
     setEditing(r); setShow(true);
-    setFormEmp(r ? String(r.employee_id) : ""); setFormHours(r ? String(r.hours) : ""); setFormType(r?.ot_type || "weekday");
+    setFormEmp(r ? String(r.employee_id) : ""); setFormHours(r ? String(r.hours) : ""); setFormType(r?.ot_type || "flat");
   };
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

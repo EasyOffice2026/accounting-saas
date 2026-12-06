@@ -172,8 +172,8 @@ class OvertimeRecord(Base):
     date = Column(Date, nullable=False)
     month = Column(String, nullable=False, index=True)  # YYYY-MM payroll month
     hours = Column(Float, nullable=False)
-    ot_type = Column(String, default="weekday")  # weekday (x1.25), night (x1.5), rest_day / holiday (x2)
-    rate_multiplier = Column(Float, default=1.25)
+    ot_type = Column(String, default="flat")  # flat (x1), weekday (x1.25), night (x1.5), rest_day / holiday (x2)
+    rate_multiplier = Column(Float, default=1.0)
     hourly_rate = Column(Float, default=0)  # actual_salary / 30 / 8 at time of entry
     amount = Column(Float, default=0)  # hours * hourly_rate * rate_multiplier
     notes = Column(Text, nullable=True)

@@ -16,6 +16,7 @@ export default {
   overtime_hours: "ساعات إضافية",
   overtime_type: "نوع الوقت الإضافي",
   hourly_rate: "أجر الساعة",
+  ot_flat: "سعر ثابت (بدون إضافة)",
   ot_weekday: "عادي (+25%)",
   ot_night: "ليلي (+50%)",
   ot_rest_day: "يوم الراحة (+100%)",

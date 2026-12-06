@@ -2269,7 +2269,7 @@ def list_pending_approvals(brand_id: Optional[int] = None,
 
 # --- Overtime sheet ---
 # Kuwait Labour Law Art. 66: +25% ordinary overtime, +50% night work, +100% weekly rest day / public holiday.
-OVERTIME_MULTIPLIERS = {"weekday": 1.25, "night": 1.5, "rest_day": 2.0, "holiday": 2.0}
+OVERTIME_MULTIPLIERS = {"flat": 1.0, "weekday": 1.25, "night": 1.5, "rest_day": 2.0, "holiday": 2.0}
 OVERTIME_DAYS_DIVISOR = 30
 OVERTIME_HOURS_PER_DAY = 8
 
@@ -2288,10 +2288,11 @@ def _ot_fill(r: OvertimeRecord, emp: Employee, ot_date: date, hours: float, ot_t
     r.date = ot_date
     r.month = month or ot_date.strftime("%Y-%m")
     r.hours = hours
-    r.ot_type = ot_type if ot_type in OVERTIME_MULTIPLIERS else "weekday"
+    r.ot_type = ot_type if ot_type in OVERTIME_MULTIPLIERS else "flat"
     r.rate_multiplier = OVERTIME_MULTIPLIERS[r.ot_type]
-    r.hourly_rate = round((emp.actual_salary or 0) / OVERTIME_DAYS_DIVISOR / OVERTIME_HOURS_PER_DAY, 3)
-    r.amount = round(hours * r.hourly_rate * r.rate_multiplier, 3)
+    hourly = (emp.actual_salary or 0) / OVERTIME_DAYS_DIVISOR / OVERTIME_HOURS_PER_DAY
+    r.hourly_rate = round(hourly, 3)
+    r.amount = round(hours * hourly * r.rate_multiplier, 3)
     r.notes = notes or None
 
 
@@ -2327,7 +2328,7 @@ def export_overtime(fmt: str, employee_id: Optional[int] = None, month: Optional
     from app.routes.export import _respond
     ar = lang == "ar"
     names = {e.id: ((e.name_ar or e.name) if ar else e.name) for e in db.query(Employee).all()}
-    types = {"weekday": ("Ordinary (+25%)", "عادي (+25%)"), "night": ("Night (+50%)", "ليلي (+50%)"),
+    types = {"flat": ("Flat rate (no addition)", "سعر ثابت (بدون إضافة)"), "weekday": ("Ordinary (+25%)", "عادي (+25%)"), "night": ("Night (+50%)", "ليلي (+50%)"),
              "rest_day": ("Rest day (+100%)", "يوم الراحة (+100%)"), "holiday": ("Public holiday (+100%)", "عطلة رسمية (+100%)")}
     status = {"approved": ("Approved", "معتمد"), "pending_approval": ("Pending approval", "بانتظار الموافقة"), "rejected": ("Rejected", "مرفوض")}
     header = (["التاريخ", "الموظف", "شهر الراتب", "النوع", "الساعات", "أجر الساعة", "المعامل", "المبلغ", "الحالة", "ملاحظات"] if ar else
@@ -2341,7 +2342,7 @@ def export_overtime(fmt: str, employee_id: Optional[int] = None, month: Optional
 
 @router.post("/overtime")
 def create_overtime(employee_id: int = Form(...), ot_date: str = Form(...), hours: float = Form(...),
-                    ot_type: str = Form("weekday"), month: str = Form(""), notes: str = Form(""),
+                    ot_type: str = Form("flat"), month: str = Form(""), notes: str = Form(""),
                     db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if user.role not in PAYROLL_ROLES:
         raise HTTPException(403, "Not authorized")
@@ -2362,7 +2363,7 @@ def create_overtime(employee_id: int = Form(...), ot_date: str = Form(...), hour
 
 @router.put("/overtime/{ot_id}")
 def update_overtime(ot_id: int, employee_id: int = Form(...), ot_date: str = Form(...), hours: float = Form(...),
-                    ot_type: str = Form("weekday"), month: str = Form(""), notes: str = Form(""),
+                    ot_type: str = Form("flat"), month: str = Form(""), notes: str = Form(""),
                     db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if user.role not in PAYROLL_ROLES:
         raise HTTPException(403, "Not authorized")

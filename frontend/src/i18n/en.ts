@@ -16,6 +16,7 @@ export default {
   overtime_hours: "OT Hours",
   overtime_type: "OT Type",
   hourly_rate: "Hourly Rate",
+  ot_flat: "Flat rate (no addition)",
   ot_weekday: "Ordinary (+25%)",
   ot_night: "Night (+50%)",
   ot_rest_day: "Rest Day (+100%)",

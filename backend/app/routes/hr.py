@@ -802,7 +802,10 @@ def generate_monthly_payroll(
         if existing:
             # Update existing pending record with latest calculations
             sp = existing
-            if user.role == "hr_officer" and round(sp.net_salary or 0, 3) != round(net, 3):
+            if user.role == "hr_officer" and (
+                round(sp.net_salary or 0, 3) != round(net, 3)
+                or (sp.payment_method or "cash") != (emp.salary_transfer_method or "cash")
+            ):
                 sp.needs_approval = True
                 sp.approval_status = "pending_approval"
             sp.branch_id = emp.branch_id

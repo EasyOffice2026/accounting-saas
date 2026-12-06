@@ -1763,7 +1763,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
           )}
 
           {showLoanForm && (
-            <form onSubmit={handleLoanSubmit} className="bg-white p-6 rounded-xl shadow-sm border mb-6 space-y-4">
+            <form key={editingLoan ? `loan-${editingLoan.id}` : "loan-new"} onSubmit={handleLoanSubmit} className="bg-white p-6 rounded-xl shadow-sm border mb-6 space-y-4">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("employee")}</label>
@@ -2003,17 +2003,21 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
       {/* Benefits Tab (Incentive, Bonus, Leave Salary, Ticket) */}
       {tab === "benefits" && (
         <div>
-          {!readOnly && (<button onClick={() => { setShowBenefitForm(!showBenefitForm); setEditingBenefit(null); setBenefitFreq("one_time"); }}
+          {!readOnly && (<button onClick={() => { setShowBenefitForm(!showBenefitForm); setEditingBenefit(null); setBenefitFreq("one_time"); setBenefitEmp(""); setBenefitCalc("amount"); setBenefitDays(""); setBenefitAmount(""); }}
             className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 text-sm mb-4">
             {showBenefitForm ? t("cancel") : (isManager ? t("add_new") : t("request_new"))}
           </button>)}
 
           {showBenefitForm && (
-            <form onSubmit={handleBenefitSubmit} className="bg-white p-6 rounded-xl shadow-sm border mb-6 space-y-4">
+            <form key={editingBenefit ? `benefit-${editingBenefit.id}` : "benefit-new"} onSubmit={handleBenefitSubmit} className="bg-white p-6 rounded-xl shadow-sm border mb-6 space-y-4">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("employee")}</label>
-                  <select name="employee_id" required defaultValue={editingBenefit?.employee_id || ""} onChange={e => setBenefitEmp(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm">
+                  <select name="employee_id" required defaultValue={editingBenefit?.employee_id || ""} onChange={e => {
+                    setBenefitEmp(e.target.value);
+                    const be = employees.find(x => String(x.id) === e.target.value);
+                    if (benefitCalc === "days") setBenefitAmount(be ? ((be.actual_salary || 0) / 30 * (parseFloat(benefitDays) || 0)).toFixed(3) : "");
+                  }} className="w-full px-3 py-2 border rounded-lg text-sm">
                     <option value="">{t("select_employee")}</option>
                     {employees.map(e => <option key={e.id} value={e.id}>{e.name_ar || e.name}</option>)}
                   </select>
@@ -2132,7 +2136,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
                     </td>
                     {isManager && (
                       <td className="px-4 py-3 space-x-2">
-                        {!readOnly && (<button onClick={() => { setEditingBenefit(b); setBenefitFreq(b.frequency || "one_time"); setShowBenefitForm(true); }}
+                        {!readOnly && (<button onClick={() => { setEditingBenefit(b); setBenefitFreq(b.frequency || "one_time"); setBenefitEmp(String(b.employee_id)); setBenefitCalc("amount"); setBenefitDays(""); setBenefitAmount(String(b.amount)); setShowBenefitForm(true); }}
                           className="text-blue-600 hover:underline text-xs">{t("edit")}</button>)}
                         {!readOnly && (<button onClick={() => handleDeleteBenefit(b.id)}
                           className="text-red-600 hover:underline text-xs">{t("delete")}</button>)}
@@ -2159,7 +2163,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
             const dedSalary = dedEmp?.actual_salary || 0;
             const dedDailyRate = dedSalary / 30;
             return (
-            <form onSubmit={handleDeductionSubmit} className="bg-white p-6 rounded-xl shadow-sm border mb-6 space-y-4">
+            <form key={editingDeduction ? `deduction-${editingDeduction.id}` : "deduction-new"} onSubmit={handleDeductionSubmit} className="bg-white p-6 rounded-xl shadow-sm border mb-6 space-y-4">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("employee")}</label>
@@ -2288,7 +2292,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
           </button>)}
 
           {showLeaveForm && (
-            <form className="bg-white rounded-xl shadow p-4 mb-4 grid grid-cols-2 md:grid-cols-3 gap-3"
+            <form key={editingLeave ? `leave-${editingLeave.id}` : "leave-new"} className="bg-white rounded-xl shadow p-4 mb-4 grid grid-cols-2 md:grid-cols-3 gap-3"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!window.confirm(t("confirm_transaction"))) return;

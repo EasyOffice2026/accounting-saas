@@ -283,7 +283,7 @@ function BrandPick({ ar, brands, value, set }: { ar: boolean; brands: Ctx["brand
 function DishTab({ t, ar, brands, run }: Ctx) {
   const [picked, setBrand] = useState(0);
   const brand = picked || brands[0]?.id || 0;
-  const [rows, setRows] = useState<{ id: string; name: { en: string; ar: string }; category: { en: string; ar: string }; price: number; cost: number; margin: number; food_cost_pct: number | null; has_recipe: boolean; lines: { name: string; name_ar: string; unit: string; quantity: number; cost: number; line_cost: number }[] }[]>([]);
+  const [rows, setRows] = useState<{ id: string; name: { en: string; ar: string }; category: { en: string; ar: string }; price: number; cost: number | null; margin: number | null; food_cost_pct: number | null; has_recipe: boolean; lines: { name: string; name_ar: string; unit: string; quantity: number; cost: number; line_cost: number }[] }[]>([]);
   const [open, setOpen] = useState("");
   useEffect(() => { if (brand) run(async () => { const r = await apiFetch(`/api/inventory/dish-costs?brand_id=${brand}`); const d = await r.json(); if (!r.ok) throw new Error(d.detail); setRows(d.rows); }); }, [brand]); // eslint-disable-line react-hooks/exhaustive-deps
   const loc = (x: { en: string; ar: string }) => (ar ? x.ar || x.en : x.en);
@@ -296,8 +296,8 @@ function DishTab({ t, ar, brands, run }: Ctx) {
         <tbody>{rows.map((r) => (<Fragment key={r.id}>
           <tr className="border-t cursor-pointer hover:bg-gray-50" onClick={() => setOpen(open === r.id ? "" : r.id)}>
             <td className="p-2">{loc(r.name)}</td><td className="p-2">{loc(r.category)}</td><td className="p-2">{f3(r.price)}</td>
-            <td className="p-2">{r.has_recipe ? f3(r.cost) : <span className="text-amber-600">{t("no_recipe")}</span>}</td>
-            <td className="p-2">{f3(r.margin)}</td><td className={`p-2 ${(r.food_cost_pct || 0) > 35 ? "text-red-600" : ""}`}>{r.has_recipe && r.food_cost_pct != null ? `${r.food_cost_pct}%` : "—"}</td>
+            <td className="p-2">{r.has_recipe && r.cost != null ? f3(r.cost) : <span className="text-amber-600">{t("no_recipe")}</span>}</td>
+            <td className="p-2">{r.margin == null ? "—" : f3(r.margin)}</td><td className={`p-2 ${(r.food_cost_pct || 0) > 35 ? "text-red-600" : ""}`}>{r.has_recipe && r.food_cost_pct != null ? `${r.food_cost_pct}%` : "—"}</td>
           </tr>
           {open === r.id && r.lines.map((l, n) => <tr key={`${r.id}:${n}`} className="text-gray-600 bg-gray-50"><td className="p-1 ps-6" colSpan={2}>{ar ? l.name_ar || l.name : l.name}</td><td className="p-1">{l.quantity} {l.unit}</td><td className="p-1">× {f3(l.cost)}</td><td className="p-1">{f3(l.line_cost)}</td><td /></tr>)}
         </Fragment>))}</tbody>

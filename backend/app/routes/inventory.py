@@ -347,8 +347,8 @@ def dish_costs(brand_id: int, db: Session = Depends(get_db), _: User = Depends(g
                 ml, mc = costed(m["recipe"])
                 mods.append({"name": m["name"], "price": float(m["price"]), "cost": mc, "lines": ml})
         rows.append({"id": item["id"], "name": item["name"], "category": item["category"], "price": price,
-                     "cost": cost, "margin": round(price - cost, 3),
-                     "food_cost_pct": round(cost / price * 100, 1) if price else None,
+                     "cost": cost if lines else None, "margin": round(price - cost, 3) if lines else None,
+                     "food_cost_pct": round(cost / price * 100, 1) if price and lines else None,
                      "has_recipe": bool(lines), "lines": lines, "modifiers": mods})
     return {"rows": rows}
 

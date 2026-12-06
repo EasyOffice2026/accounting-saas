@@ -66,12 +66,15 @@ const L: Record<string, [string, string]> = {
   back: ["Back to list", "رجوع للقائمة"], control: ["Account total vs parties", "إجمالي الحساب مقابل الأطراف"], unallocated: ["Not assigned to a party", "غير مخصص لطرف"],
   parties_ok: ["Parties add up to the account totals", "مجموع الأطراف يطابق أرصدة الحسابات"], parties_diff: ["Some entries have no party", "توجد قيود بدون طرف"],
   hide_zero: ["Hide zero balances", "إخفاء الأرصدة الصفرية"], no_party: ["No party", "بدون طرف"],
-  area_cash_box: ["Cash box", "الصندوق"], area_channel: ["Payment channel", "قناة الدفع"], area_sales: ["Sales", "المبيعات"], area_expenses: ["Expenses", "المصروفات"], area_contracts: ["Contracts", "العقود"],
+  area_cash_box: ["Cash box", "الصندوق"], area_channel: ["Payment channel", "قناة الدفع"], area_sales: ["Sales", "المبيعات"], area_expenses: ["Expenses", "المصروفات"], area_contracts: ["Contracts", "العقود"], area_short_over: ["Cash short/over", "العجز والزيادة"],
+  pending_closing: ["POS sales without a daily closing (booked to 1150 until counted)", "مبيعات نقاط بيع بدون إقفال يومي (مسجلة في 1150 حتى الجرد)"],
+  bad_date: ["Enter a valid date (year 2000–2099)", "أدخل تاريخاً صحيحاً (السنة 2000–2099)"],
 };
 
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "" : Number(n).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
 const today = () => new Date().toISOString().slice(0, 10);
 const monthStart = () => today().slice(0, 8) + "01";
+const okDate = (v: string) => /^(20\d\d)-\d\d-\d\d$/.test(v);
 
 export default function AccountingPage() {
   const { i18n } = useTranslation();
@@ -88,6 +91,7 @@ export default function AccountingPage() {
   const [branchSel, setBranchId] = useState<string>("");
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(today());
+  const [badDate, setBadDate] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -151,8 +155,9 @@ export default function AccountingPage() {
             <p>{t("performance")} {brandLabel}{dated ? ` · ${from} → ${to}` : ""}</p>
           </div>
           <div className="nx-actions print:hidden">
-            {dated && <label className="nx-field">{t("from")}<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>}
-            {dated && <label className="nx-field">{t("to")}<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>}
+            {dated && <label className="nx-field">{t("from")}<input type="date" min="2000-01-01" max="2099-12-31" value={from} onChange={e => okDate(e.target.value) ? setFrom(e.target.value) : setBadDate(true)} onBlur={() => setBadDate(false)} /></label>}
+            {dated && <label className="nx-field">{t("to")}<input type="date" min="2000-01-01" max="2099-12-31" value={to} onChange={e => okDate(e.target.value) ? setTo(e.target.value) : setBadDate(true)} onBlur={() => setBadDate(false)} /></label>}
+            {dated && badDate && <span className="text-xs text-red-600">{t("bad_date")}</span>}
             {["trial", "ledger", "income"].includes(tab) && (
               <label className="nx-field">{t("branch")}
                 <select value={branchId || (layer && tab !== "ledger" ? branchSel : "")} onChange={e => setBranchId(e.target.value)}>
@@ -599,7 +604,7 @@ function BalanceTab({ brandId, lang, t, nm }: { brandId: number; lang: string; t
 }
 
 function ReconcileTab({ q, t, nm }: { q: string; t: T; nm: NM }) {
-  const [d, setD] = useState<{ rows: { area: string; name: string; name_ar: string | null; system: number; ledger: number; difference: number }[]; all_matched: boolean; trial_balance_balanced: boolean } | null>(null);
+  const [d, setD] = useState<{ rows: { area: string; name: string; name_ar: string | null; system: number; ledger: number; difference: number }[]; all_matched: boolean; trial_balance_balanced: boolean; pending_closing?: { date: string; name: string; name_ar: string | null; amount: number }[] } | null>(null);
   useEffect(() => { apiGet(`/api/accounting/reconciliation?${q}`).then(setD).catch(() => undefined); }, [q]);
   if (!d) return null;
   return (
@@ -612,6 +617,10 @@ function ReconcileTab({ q, t, nm }: { q: string; t: T; nm: NM }) {
           <tr><td className={td} colSpan={4}>{t("trial")}</td><td className={td}>{d.trial_balance_balanced ? t("balanced") : t("not_balanced")}</td></tr>
         </tbody>
       </table>
+      {!!d.pending_closing?.length && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+        <div className="font-semibold text-amber-800 mb-1">{t("pending_closing")}</div>
+        <table className="text-sm"><tbody>{d.pending_closing.map((p, i) => <tr key={i}><td className="pe-4 whitespace-nowrap">{p.date}</td><td className="pe-4">{nm(p)}</td><td className={num}>{fmt(p.amount)}</td></tr>)}</tbody></table>
+      </div>}
     </div>
   );
 }

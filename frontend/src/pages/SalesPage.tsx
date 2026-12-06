@@ -16,17 +16,20 @@ interface Sale {
   attachment_path: string | null;
 }
 
-const displayChannels = ["cash", "knet", "link"] as const;
-const allChannels = ["cash", "knet", "link", "talabat", "jahez", "keeta", "snoonu", "website"] as const;
+const allChannels = ["cash", "knet", "link", "wamd", "talabat", "keeta", "jahez", "snoonu", "website", "other"] as const;
 
 function sumRow(s: Sale, prefix: "foodics" | "physical" | "cancelled") {
   return allChannels.reduce((acc, ch) => acc + ((s as unknown as Record<string, number>)[`${prefix}_${ch}`] || 0), 0);
 }
 
+const cell = (s: Sale, key: string) => (s as unknown as Record<string, number>)[key] || 0;
+
 export default function SalesPage() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const [sales, setSales] = useState<Sale[]>([]);
+  const displayChannels = allChannels.filter(ch => ch === "cash" || ch === "knet"
+    || sales.some(s => cell(s, `foodics_${ch}`) || cell(s, `physical_${ch}`) || cell(s, `cancelled_${ch}`)));
   const [branches, setBranches] = useState<Branch[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingSaleId, setEditingSaleId] = useState<number | null>(null);
@@ -491,7 +494,7 @@ export default function SalesPage() {
             <tr>
               <th rowSpan={2} className="px-2 py-2 text-left border-r sticky left-0 bg-gray-50 z-10">{t("date")}</th>
               <th rowSpan={2} className="px-2 py-2 text-left border-r">{t("branch")}</th>
-              <th colSpan={displayChannels.length + 1} className="px-2 py-1 text-center border-r bg-emerald-50 text-emerald-700">
+              <th colSpan={displayChannels.length + 3} className="px-2 py-1 text-center border-r bg-emerald-50 text-emerald-700">
                 {t("pos_data")}
               </th>
               <th colSpan={displayChannels.length + 1} className="px-2 py-1 text-center border-r bg-blue-50 text-blue-700">
@@ -504,7 +507,9 @@ export default function SalesPage() {
               {displayChannels.map(ch => (
                 <th key={`fh_${ch}`} className="px-1.5 py-1 text-right bg-emerald-50 text-emerald-600 font-medium">{t(ch)}</th>
               ))}
-              <th className="px-1.5 py-1 text-right bg-emerald-50 text-emerald-700 font-bold border-r">{t("total")}</th>
+              <th className="px-1.5 py-1 text-right bg-emerald-50 text-emerald-700 font-medium">{t("total")}</th>
+              <th className="px-1.5 py-1 text-right bg-red-50 text-red-600 font-medium">{t("sales_refunds")}</th>
+              <th className="px-1.5 py-1 text-right bg-emerald-50 text-emerald-700 font-bold border-r">{t("sales_net")}</th>
               {displayChannels.map(ch => (
                 <th key={`ph_${ch}`} className="px-1.5 py-1 text-right bg-blue-50 text-blue-600 font-medium">{t(ch)}</th>
               ))}
@@ -513,7 +518,7 @@ export default function SalesPage() {
           </thead>
           <tbody>
             {sales.length === 0 ? (
-              <tr><td colSpan={12} className="px-4 py-8 text-center text-gray-400">{t("no_data")}</td></tr>
+              <tr><td colSpan={displayChannels.length * 2 + 7} className="px-4 py-8 text-center text-gray-400">{t("no_data")}</td></tr>
             ) : sales.map(s => {
               const foodics = sumRow(s, "foodics");
               const physical = sumRow(s, "physical");
@@ -525,15 +530,17 @@ export default function SalesPage() {
                   <td className="px-2 py-2 border-r">{branchName(s.branch_id)}</td>
                   {displayChannels.map(ch => (
                     <td key={`f_${ch}`} className="px-1.5 py-2 text-right font-mono">
-                      {((s as unknown as Record<string, number>)[`foodics_${ch}`] || 0).toFixed(3)}
+                      {cell(s, `foodics_${ch}`).toFixed(3)}
                     </td>
                   ))}
+                  <td className="px-1.5 py-2 text-right font-mono">{foodics.toFixed(3)}</td>
+                  <td className="px-1.5 py-2 text-right font-mono text-red-600">{(cancelled ? -cancelled : 0).toFixed(3)}</td>
                   <td className="px-1.5 py-2 text-right font-mono font-bold bg-emerald-50 border-r">
-                    {foodics.toFixed(3)}
+                    {(foodics - cancelled).toFixed(3)}
                   </td>
                   {displayChannels.map(ch => (
                     <td key={`p_${ch}`} className="px-1.5 py-2 text-right font-mono">
-                      {((s as unknown as Record<string, number>)[`physical_${ch}`] || 0).toFixed(3)}
+                      {cell(s, `physical_${ch}`).toFixed(3)}
                     </td>
                   ))}
                   <td className="px-1.5 py-2 text-right font-mono font-bold bg-blue-50 border-r">

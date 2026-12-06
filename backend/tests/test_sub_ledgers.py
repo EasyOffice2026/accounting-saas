@@ -91,3 +91,26 @@ def test_contract_instalment_accrued_on_payment_day_then_paid(db):
     b = balances(db)
     assert b[rent[0]] == 300 and b[("2120", "Accrued expenses")] == 0
     assert b[("1110-06", "Cash box - Administration")] == -300
+
+
+def test_revenue_is_pos_sales_count_difference_is_short_over_and_uncounted_day_waits(db):
+    from app.routes.accounting import reconciliation_data
+    # Counted day: POS 12 cash + 5 Talabat less 1 cash refund; drawer counted 10.5 cash and 5 Talabat -> 0.5 short.
+    db.add(Sale(branch_id=3, date=date(2026, 11, 5), foodics_cash=12, cancelled_cash=1, foodics_talabat=5,
+                physical_cash=10.5, physical_talabat=5))
+    # No daily closing yet: revenue still posted, takings wait in 1150.
+    db.add(Sale(branch_id=3, date=date(2026, 11, 6), foodics_cash=8, foodics_keeta=2))
+    db.commit()
+    sync_ledger(db)
+    b = balances(db)
+    assert b[("4100-03-01", "Sales - Al Jahra - Cash")] == -19
+    assert b[("4100-03-05", "Sales - Al Jahra - Talabat")] == -5
+    assert b[("4100-03-06", "Sales - Al Jahra - Keeta")] == -2
+    assert b[("1110-03", "Cash box - Al Jahra")] == 10.5
+    assert b[("6295-03", "Cash short and over - Al Jahra")] == 0.5
+    assert b[("1150-03", "POS sales awaiting daily closing - Al Jahra")] == 10
+    rec = reconciliation_data(db, 1, date(2026, 11, 1), date(2026, 11, 30))
+    rows = {r["area"]: r for r in rec["rows"]}
+    assert (rows["sales"]["system"], rows["sales"]["ledger"]) == (26, 26)
+    assert (rows["short_over"]["system"], rows["short_over"]["ledger"]) == (-0.5, -0.5)
+    assert [(p["date"], p["amount"]) for p in rec["pending_closing"]] == [("2026-11-06", 10)]

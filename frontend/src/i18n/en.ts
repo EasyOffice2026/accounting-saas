@@ -78,6 +78,8 @@ export default {
   from_date: "From",
   to_date: "To",
   foodics_data: "POS Data",
+  sales_refunds: "Refunds",
+  sales_net: "Net sales",
   pos_data: "POS Data",
   snoonu: "Snoonu",
   website: "Website",

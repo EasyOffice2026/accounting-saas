@@ -78,6 +78,8 @@ export default {
   from_date: "من",
   to_date: "إلى",
   foodics_data: "بيانات نقاط البيع",
+  sales_refunds: "المرتجعات",
+  sales_net: "صافي المبيعات",
   pos_data: "بيانات نقاط البيع",
   snoonu: "سنونو",
   website: "الموقع الإلكتروني",

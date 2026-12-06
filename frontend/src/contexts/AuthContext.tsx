@@ -36,15 +36,17 @@ const AuthContext = createContext<AuthCtx>({
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<UserInfo | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  // Restored synchronously so a refresh or direct link keeps its page instead of bouncing via /login to "/".
+  const [user, setUser] = useState<UserInfo | null>(() => {
+    const u = localStorage.getItem("user");
+    return localStorage.getItem("token") && u ? JSON.parse(u) : null;
+  });
+  const [token, setToken] = useState<string | null>(() => (localStorage.getItem("user") ? localStorage.getItem("token") : null));
 
   useEffect(() => {
     const t = localStorage.getItem("token");
     const u = localStorage.getItem("user");
     if (t && u) {
-      setToken(t);
-      setUser(JSON.parse(u));
       fetch("/api/auth/me", { headers: { Authorization: `Bearer ${t}` } })
         .then(r => (r.ok ? r.json() : null))
         .then((fresh: UserInfo | null) => {

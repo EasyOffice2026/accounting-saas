@@ -18,7 +18,8 @@ from app.models.channel import PaymentChannel
 from app.models.expense import Expense, ExpenseCategory
 from app.models.hr import Brand, Employee
 from app.models.purchase import PurchaseCategory, Supplier
-from app.models.sale import Sale
+from app.models.sale import (Sale, SALE_METHODS, has_count as sale_has_count, revenue as sale_revenue,
+                             revenue_total as sale_revenue_total)
 from app.models.user import User
 from app.utils.ledger import (AUTO_KINDS, auto_kind, EXPENSE_CATEGORY_DEFAULTS, PURCHASE_CATEGORY_DEFAULTS, SETTING_DEFAULTS, Ledger, ensure_chart,
                               post_journal, reverse_journal, sync_ledger, _r, EPS)
@@ -643,10 +644,15 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
         rows.append({"area": "channel", "name": ch.name, "name_ar": ch.name_ar, "system": _r(system), "ledger": _r(d - c),
                      "difference": _r(system - (d - c))})
     branch_ids = [b.id for b in db.query(Branch.id).filter(Branch.brand_id == brand_id).all()]
-    cols = [Sale.physical_cash, Sale.physical_knet, Sale.physical_link, Sale.physical_wamd, Sale.physical_talabat, Sale.physical_keeta,
-            Sale.physical_jahez, Sale.physical_other, Sale.physical_snoonu, Sale.physical_website]
-    sales = sum(float(db.query(func.coalesce(func.sum(col), 0)).filter(Sale.branch_id.in_(branch_ids or [0]), Sale.date >= date_from,
-                                                                       Sale.date <= date_to).scalar()) for col in cols)
+    day_sales = db.query(Sale).filter(Sale.branch_id.in_(branch_ids or [0]), Sale.date >= date_from, Sale.date <= date_to).all()
+    sales = sum(sale_revenue_total(s) for s in day_sales)
+    short_over = sum(sum((getattr(s, f"physical_{m}") or 0) - sale_revenue(s, m) for m in SALE_METHODS)
+                     for s in day_sales if sale_has_count(s))
+    names = {b.id: (b.name, b.name_ar) for b in db.query(Branch).filter(Branch.id.in_(branch_ids or [0])).all()}
+    pending = [{"date": str(s.date), "branch_id": s.branch_id, "name": names.get(s.branch_id, ("", None))[0],
+                "name_ar": names.get(s.branch_id, ("", None))[1], "amount": _r(sale_revenue_total(s))}
+               for s in sorted(day_sales, key=lambda x: (x.date, x.branch_id))
+               if not sale_has_count(s) and abs(sale_revenue_total(s)) > 0.0005]
     period = _sums(db, brand_id, date_from, date_to)
     sale_led = 0.0
     for j_sum in db.query(func.coalesce(func.sum(AccJournalLine.credit - AccJournalLine.debit), 0))\
@@ -655,8 +661,16 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
             .filter(AccJournal.brand_id == brand_id, AccJournal.source == "sale", AccAccount.type == "REVENUE",
                     AccJournal.date >= date_from, AccJournal.date <= date_to).all():
         sale_led = float(j_sum[0])
-    rows.append({"area": "sales", "name": "Sales (Sales screen)", "name_ar": "المبيعات", "system": _r(sales), "ledger": _r(sale_led),
-                 "difference": _r(sales - sale_led)})
+    rows.append({"area": "sales", "name": "POS sales less refunds", "name_ar": "مبيعات نقاط البيع ناقص المرتجعات", "system": _r(sales),
+                 "ledger": _r(sale_led), "difference": _r(sales - sale_led)})
+    so_led = float(db.query(func.coalesce(func.sum(AccJournalLine.credit - AccJournalLine.debit), 0))
+                   .join(AccJournal, AccJournal.id == AccJournalLine.journal_id)
+                   .join(AccAccount, AccAccount.id == AccJournalLine.account_id)
+                   .filter(AccJournal.brand_id == brand_id, AccJournal.source == "sale", AccAccount.code.like("6295%"),
+                           AccJournal.date >= date_from, AccJournal.date <= date_to).scalar())
+    rows.append({"area": "short_over", "name": "Daily closing count less POS sales (over + / short -)",
+                 "name_ar": "الجرد اليومي ناقص مبيعات نقاط البيع (زيادة + / عجز -)", "system": _r(short_over), "ledger": _r(so_led),
+                 "difference": _r(short_over - so_led)})
     exp = float(db.query(func.coalesce(func.sum(Expense.amount), 0)).filter(Expense.branch_id.in_(branch_ids or [0]),
                                                                             Expense.contract_payment_id.is_(None),
                                                                             Expense.date >= date_from, Expense.date <= date_to).scalar())
@@ -694,6 +708,7 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
     tb = trial_balance_data(db, brand_id, None, date_to, None)
     del period
     return {"date_from": str(date_from), "date_to": str(date_to), "rows": rows, "trial_balance_balanced": tb["balanced"],
+            "pending_closing": pending,
             "all_matched": all(abs(r["difference"]) < 0.01 for r in rows) and tb["balanced"]}
 
 

@@ -4,7 +4,7 @@ from sqlalchemy import func
 from typing import Optional
 
 from app.database import get_db
-from app.models.sale import Sale
+from app.models.sale import Sale, revenue_sql
 from app.models.purchase import PurchaseOrder
 from app.models.procurement import ProcOrder
 from app.models.expense import Expense
@@ -20,12 +20,7 @@ from app.utils import units
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(get_business_user)])
 
-SALE_AMOUNT = (
-    func.coalesce(Sale.physical_cash, 0) + func.coalesce(Sale.physical_knet, 0)
-    + func.coalesce(Sale.physical_link, 0) + func.coalesce(Sale.physical_wamd, 0)
-    + func.coalesce(Sale.physical_talabat, 0) + func.coalesce(Sale.physical_keeta, 0)
-    + func.coalesce(Sale.physical_jahez, 0) + func.coalesce(Sale.physical_other, 0)
-    + func.coalesce(Sale.physical_snoonu, 0) + func.coalesce(Sale.physical_website, 0)
+SALE_AMOUNT = revenue_sql()
 )
 
 

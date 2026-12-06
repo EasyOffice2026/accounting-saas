@@ -25,7 +25,7 @@ from app.models.procurement import ProcOrder, ProcInvoice, ProcPayment
 from app.models.purchase import PurchaseOrder, PurchaseCategory, Invoice
 from app.models.transfer import TransferOrder, TransferOrderLine, TransferItem
 from app.models.renewal import RenewalRequest
-from app.models.sale import Sale
+from app.models.sale import Sale, SALE_METHODS, revenue as sale_revenue, has_count as sale_has_count
 from app.models.pos import PosSettings, PosStockCost
 from app.utils.chart_template import CHART_TEMPLATE
 from app.utils.ledger_access import get_settings
@@ -40,10 +40,12 @@ EXTRA_ACCOUNTS = [
     ("1225", "TAP receivable (website orders)", "مستحق من تاب (طلبات الموقع الإلكتروني)", "ASSET", "receivable", "1200", False, "CurrentTradeReceivables"),
     ("1280", "Due from related parties", "مستحق من أطراف ذات علاقة", "ASSET", "receivable", "1200", False, "OtherCurrentReceivables"),
     ("4100", "Sales", "المبيعات", "REVENUE", "sales", "4000", True, "RevenueFromSaleOfGoods"),
+    ("1150", "POS sales awaiting daily closing", "مبيعات نقاط البيع بانتظار الإقفال اليومي", "ASSET", "cash", "1100", False, "CashOnHand"),
+    ("6295", "Cash short and over", "العجز والزيادة في النقدية", "EXPENSE", "operating_expense", "6000", False, "OtherExpenseByNature"),
 ]
 # Balance-sheet accounts that are kept per unit (receivables per sales branch, stock per store/kitchen/branch).
 # All revenue and expense accounts are kept per unit too.
-UNIT_SPLIT_CODES = {"1210", "1220", "1225", "1230", "1240", "1250", "1260", "1310", "1320", "1330"}
+UNIT_SPLIT_CODES = {"1150", "1210", "1220", "1225", "1230", "1240", "1250", "1260", "1310", "1320", "1330"}
 # Sub-accounts opened automatically: per unit, per expense head, per branch sales method.
 AUTO_KINDS = ("unit", "head", "sales")
 SALES_METHODS = (("cash", "Cash", "نقدي"), ("knet", "KNET", "كي نت"), ("link", "Link", "لينك"), ("wamd", "WAMD", "ومض"),
@@ -72,6 +74,8 @@ SETTING_DEFAULTS = {
     "transfers_food": ("5110", "Internal transfers - food items", "التحويلات الداخلية - مواد غذائية"),
     "transfers_packaging": ("5130", "Internal transfers - packaging", "التحويلات الداخلية - تغليف"),
     "related_receivable": ("1280", "Internal transfers to the other company (due from)", "تحويلات للشركة الأخرى (مستحق من)"),
+    "cash_short_over": ("6295", "Daily closing count different from POS sales", "فرق الجرد اليومي عن مبيعات نقاط البيع"),
+    "awaiting_closing": ("1150", "POS sales of days with no daily closing", "مبيعات أيام بدون إقفال يومي"),
     "accrued_expenses": ("2120", "Contracts and subscriptions accrued on payment day", "العقود والاشتراكات المستحقة في يوم الدفع"),
     "related_payable": ("2150", "Internal transfers from the other company (due to)", "تحويلات من الشركة الأخرى (مستحق إلى)"),
 }
@@ -265,24 +269,31 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
         ch = chans.get(channel_id) if channel_id else None
         return L.channel(ch, ch.brand_id or brand_id) if ch else None
 
-    # Sales: physical takings per method; cash goes to the branch cash box, the rest is due from the provider.
+    # Sales: revenue is the POS sales less refunds, per payment method. Takings come from the daily closing count:
+    # cash to the branch cash box, the rest due from the provider. Count differences go to cash short/over; a day
+    # with POS sales but no count waits in "awaiting daily closing" until it is counted.
     for s in db.query(Sale).filter(Sale.date >= start).all():
         brand = L.branch_brand.get(s.branch_id)
         if not brand:
             continue
         e = Entry(f"sale:{s.id}", brand, s.date, f"Sales {s.date:%d/%m/%Y}", "sale")
-        parts = {
-            "knet": s.physical_knet, "link": (s.physical_link or 0) + (s.physical_wamd or 0), "talabat": s.physical_talabat,
-            "keeta": s.physical_keeta, "jahez": s.physical_jahez, "snoonu": s.physical_snoonu, "website": s.physical_website,
-        }
-        e.dr(L.cashbox(s.branch_id), s.physical_cash, s.branch_id, "Cash")
-        for m, amt in parts.items():
-            e.dr(L.code(brand, RECEIVABLE_CODES[m]), amt, s.branch_id, m.upper(), f"customer:{m}")
-        e.dr(L.setting(brand, "corporate_customers"), s.physical_other, s.branch_id, "Other", "customer:other")
+        rev = {m: sale_revenue(s, m) for m in SALE_METHODS}
+        if sale_has_count(s):
+            take = {m: getattr(s, f"physical_{m}") or 0 for m in SALE_METHODS}
+            e.dr(L.cashbox(s.branch_id), take["cash"], s.branch_id, "Cash")
+            for m in RECEIVABLE_CODES:
+                amt = take[m] + (take["wamd"] if m == "link" else 0)
+                e.dr(L.code(brand, RECEIVABLE_CODES[m]), amt, s.branch_id, m.upper(), f"customer:{m}")
+            e.dr(L.setting(brand, "corporate_customers"), take["other"], s.branch_id, "Other", "customer:other")
+            for m, label, _ in SALES_METHODS:
+                diff = _r(take[m] - rev[m])
+                if abs(diff) > EPS:
+                    e.cr(L.setting(brand, "cash_short_over"), diff, s.branch_id, f"{label} {'over' if diff > 0 else 'short'}")
+        else:
+            e.dr(L.setting(brand, "awaiting_closing"), sum(rev.values()), s.branch_id, "No daily closing yet")
         for i, (m, label, _) in enumerate(SALES_METHODS):
-            amt = getattr(s, f"physical_{m}") or 0
-            if abs(amt) > EPS:
-                e.cr(L.sales(brand, s.branch_id, i), amt, s.branch_id, label)
+            if abs(rev[m]) > EPS:
+                e.cr(L.sales(brand, s.branch_id, i), rev[m], s.branch_id, label)
         out.append(e)
 
     pcats = {c.id: c.name for c in db.query(PurchaseCategory).all()}

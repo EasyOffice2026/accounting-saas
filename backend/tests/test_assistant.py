@@ -143,3 +143,41 @@ def test_a_refused_report_is_told_to_the_model_not_run(db):
 
     out = assistant.ask(db, user(db, 2), "Al Ayoun sales?", transport=httpx.MockTransport(handler))
     assert out["reports"] == []
+
+
+def _incoming(db, monkeypatch, payload, key="hook"):
+    from app.routes import whatsapp
+    monkeypatch.setenv("WHATSAPP_WEBHOOK_KEY", "hook")
+    return whatsapp.incoming(payload, key, db)
+
+
+def test_whatsapp_needs_the_gateway_key(db, monkeypatch):
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
+        _incoming(db, monkeypatch, {"from": "96550001111@s.whatsapp.net", "text": "hi"}, key="wrong")
+
+
+def test_whatsapp_ignores_unregistered_numbers(db, monkeypatch):
+    called = []
+    monkeypatch.setattr(assistant, "ask", lambda *a, **k: called.append(1))
+    out = _incoming(db, monkeypatch, {"from": "96550001111@s.whatsapp.net", "text": "sales today"})
+    assert out["reply"] is None and not called
+
+
+def test_whatsapp_text_and_voice_answer_as_the_registered_user(db, monkeypatch):
+    db.get(User, 2).whatsapp_phone = "50001111"
+    db.commit()
+    seen = {}
+
+    def fake_ask(_db, user, question, history, lang, channel):
+        seen.update(user=user.username, question=question, lang=lang, channel=channel)
+        return {"answer": "12.500 KWD"}
+
+    monkeypatch.setattr(assistant, "ask", fake_ask)
+    monkeypatch.setattr(assistant, "transcribe", lambda data, name, ctype: "مبيعات اليوم")
+    monkeypatch.setattr(assistant, "speech", lambda text, lang: b"mp3")
+    out = _incoming(db, monkeypatch, {"from": "x@lid", "phone": "+965 5000 1111", "text": "sales today"})
+    assert out == {"reply": "12.500 KWD"}
+    assert seen == {"user": "jahra", "question": "sales today", "lang": "en", "channel": "whatsapp"}
+    out = _incoming(db, monkeypatch, {"from": "96550001111@s.whatsapp.net", "audio": "AAAA", "mimetype": "audio/ogg"})
+    assert out["reply"] == "12.500 KWD" and out["audio"] == "bXAz" and seen["lang"] == "ar"

@@ -76,6 +76,7 @@ interface UserItem {
   username: string;
   full_name: string;
   email?: string | null;
+  whatsapp_phone?: string | null;
   role: string;
   branch_id: number | null;
   is_active: boolean;
@@ -180,6 +181,7 @@ export default function SettingsPage() {
   const [uPassword, setUPassword] = useState("");
   const [uFullName, setUFullName] = useState("");
   const [uEmail, setUEmail] = useState("");
+  const [uWhatsapp, setUWhatsapp] = useState("");
   const [uRole, setURole] = useState("staff");
   const [uBranchId, setUBranchId] = useState<string>("");
   const [uAllowedBrands, setUAllowedBrands] = useState<number[]>([]);
@@ -325,6 +327,7 @@ export default function SettingsPage() {
     setUPassword("");
     setUFullName("");
     setUEmail("");
+    setUWhatsapp("");
     setURole("staff");
     setUBranchId("");
     setUAllowedBrands([]);
@@ -342,6 +345,7 @@ export default function SettingsPage() {
     setUUsername(u.username);
     setUFullName(u.full_name);
     setUEmail(u.email || "");
+    setUWhatsapp(u.whatsapp_phone || "");
     setURole(u.role);
     setUBranchId(u.branch_id ? String(u.branch_id) : "");
     setUAllowedBrands(u.allowed_brands || []);
@@ -360,6 +364,7 @@ export default function SettingsPage() {
     fd.append("username", uUsername);
     fd.append("full_name", uFullName);
     fd.append("email", uEmail);
+    fd.append("whatsapp_phone", uWhatsapp);
     fd.append("role", uRole);
     if (uPassword) fd.append("password", uPassword);
     fd.append("branch_id", uRole === "staff" ? (uBranchId || "") : "");
@@ -733,6 +738,12 @@ export default function SettingsPage() {
                 <label className="block text-sm font-medium mb-1">{t("email")}</label>
                 <input type="email" value={uEmail} onChange={e => setUEmail(e.target.value)} dir="ltr"
                   className="w-full px-3 py-2 border rounded-lg text-sm" placeholder={t("pos_email_hint")} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">{t("whatsapp_assistant_phone")}</label>
+                <input type="tel" value={uWhatsapp} onChange={e => setUWhatsapp(e.target.value)} dir="ltr"
+                  className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="965XXXXXXXX" />
+                <p className="text-xs text-gray-500 mt-1">{t("whatsapp_assistant_hint")}</p>
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">{t("role")}</label>

@@ -1119,5 +1119,7 @@ export default {
   pos_open_failed: "تعذر فتح نقاط البيع",
   not_mapped: "غير مربوط",
   error: "خطأ",
+  whatsapp_assistant_phone: "رقم واتساب (المساعد الذكي)",
+  whatsapp_assistant_hint: "يمكن لهذا الرقم سؤال المساعد الذكي عن التقارير عبر واتساب، بصلاحيات هذا المستخدم.",
   pos_email_hint: "يُستخدم للدخول إلى نقاط البيع",
 };

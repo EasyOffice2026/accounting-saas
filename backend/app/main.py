@@ -453,6 +453,9 @@ def _migrate_columns():
             if "email" not in cols:
                 conn.execute(text("ALTER TABLE users ADD COLUMN email TEXT"))
                 conn.commit()
+            if "whatsapp_phone" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN whatsapp_phone TEXT"))
+                conn.commit()
 
         if "branches" in insp.get_table_names():
             if "unit_type" not in [c["name"] for c in insp.get_columns("branches")]:

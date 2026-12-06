@@ -1119,5 +1119,7 @@ export default {
   pos_open_failed: "Could not open the POS",
   not_mapped: "Not mapped",
   error: "Error",
+  whatsapp_assistant_phone: "WhatsApp number (AI assistant)",
+  whatsapp_assistant_hint: "This number can ask the AI assistant for reports on WhatsApp, with this login's access.",
   pos_email_hint: "Used to sign in to the POS",
 };

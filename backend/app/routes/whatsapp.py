@@ -1,7 +1,12 @@
-from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi import APIRouter, Body, Depends, Form, Header, HTTPException
 from sqlalchemy.orm import Session
 from datetime import date, timedelta
 from typing import Optional
+import base64
+import hmac
+import os
+import re
+from datetime import datetime, timezone
 import httpx
 
 from app.database import get_db
@@ -12,6 +17,8 @@ from app.models.user import User
 from app.models.purchase import PurchaseOrder, PurchaseItem, Supplier
 from app.models.expense import Expense, ExpenseCategory
 from app.utils.auth import get_current_user
+from app.models.assistant import AssistantLog
+from app.utils import assistant
 
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
 
@@ -565,3 +572,77 @@ def send_sales_whatsapp(
         return {"message": "Sales report sent", "id": result["idMessage"]}
     else:
         raise HTTPException(500, f"Failed to send: {result}")
+
+
+MAX_VOICE_BYTES = 10 * 1024 * 1024
+UNAVAILABLE = {"en": "The assistant is not available for this number.",
+               "ar": "المساعد غير متاح لهذا الرقم."}
+
+
+def _digits(value) -> str:
+    return re.sub(r"\D", "", str(value or "").split("@")[0].split(":")[0])
+
+
+def _user_for_phone(db: Session, *senders) -> Optional[User]:
+    """The active user registered for a WhatsApp number; local numbers match on their last 8 digits."""
+    numbers = [d for d in (_digits(x) for x in senders) if len(d) >= 8]
+    if not numbers:
+        return None
+    users = db.query(User).filter(User.is_active.is_(True), User.whatsapp_phone.isnot(None)).all()
+    for n in numbers:
+        exact = [u for u in users if _digits(u.whatsapp_phone) == n]
+        if len(exact) == 1:
+            return exact[0]
+        tail = [u for u in users if len(_digits(u.whatsapp_phone)) >= 8 and _digits(u.whatsapp_phone)[-8:] == n[-8:]]
+        if len(tail) == 1:
+            return tail[0]
+    return None
+
+
+def _recent_history(db: Session, user: User) -> list[dict]:
+    now = datetime.now(timezone.utc)
+    logs = (db.query(AssistantLog)
+            .filter(AssistantLog.user_id == user.id, AssistantLog.channel == "whatsapp",
+                    AssistantLog.answer.isnot(None))
+            .order_by(AssistantLog.id.desc()).limit(3).all())
+    history = []
+    for log in reversed(logs):
+        at = log.created_at if log.created_at.tzinfo else log.created_at.replace(tzinfo=timezone.utc)
+        if (now - at).total_seconds() <= 30 * 60:
+            history += [{"role": "user", "content": log.question}, {"role": "assistant", "content": log.answer}]
+    return history
+
+
+@router.post("/incoming")
+def incoming(payload: dict = Body(...), x_webhook_key: str = Header(""), db: Session = Depends(get_db)):
+    """A WhatsApp message forwarded by the gateway. Returns the reply for the gateway to send."""
+    key = os.environ.get("WHATSAPP_WEBHOOK_KEY", "")
+    if not key or not hmac.compare_digest(x_webhook_key or "", key):
+        raise HTTPException(401, "Unauthorized")
+    user = _user_for_phone(db, payload.get("phone"), payload.get("from"))
+    if not user:
+        return {"reply": None, "reason": "unregistered"}
+    text = str(payload.get("text") or "").strip()
+    voice = bool(payload.get("audio"))
+    try:
+        if voice:
+            data = base64.b64decode(payload["audio"])
+            if len(data) > MAX_VOICE_BYTES:
+                return {"reply": "The voice note is too long."}
+            text = assistant.transcribe(data, "voice.ogg", payload.get("mimetype") or "audio/ogg")
+        if not text:
+            return {"reply": None}
+        lang = "ar" if re.search(r"[\u0600-\u06FF]", text) else "en"
+        answer = assistant.ask(db, user, text, _recent_history(db, user), lang, channel="whatsapp")["answer"]
+    except assistant.NotAllowed:
+        return {"reply": UNAVAILABLE["ar" if re.search(r"[\u0600-\u06FF]", text) else "en"]}
+    except assistant.AssistantError as e:
+        return {"reply": str(e)}
+    out = {"reply": answer}
+    if voice:
+        try:
+            out["audio"] = base64.b64encode(assistant.speech(answer, lang)).decode()
+            out["mimetype"] = "audio/mpeg"
+        except assistant.AssistantError:
+            pass
+    return out

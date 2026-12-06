@@ -2016,7 +2016,7 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
                   <select name="employee_id" required defaultValue={editingBenefit?.employee_id || ""} onChange={e => {
                     setBenefitEmp(e.target.value);
                     const be = employees.find(x => String(x.id) === e.target.value);
-                    if (benefitCalc === "days") setBenefitAmount(be ? ((be.actual_salary || 0) / 30 * (parseFloat(benefitDays) || 0)).toFixed(3) : "");
+                    if (benefitCalc === "days") setBenefitAmount(be && benefitDays !== "" ? ((be.actual_salary || 0) / 30 * (parseFloat(benefitDays) || 0)).toFixed(3) : "");
                   }} className="w-full px-3 py-2 border rounded-lg text-sm">
                     <option value="">{t("select_employee")}</option>
                     {employees.map(e => <option key={e.id} value={e.id}>{e.name_ar || e.name}</option>)}

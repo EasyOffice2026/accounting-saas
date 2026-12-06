@@ -57,7 +57,7 @@ export default function EmployeeSelect({ employees, value, defaultValue, onChang
   const choose = (e: EmployeeOption) => {
     const id = String(e.id);
     if (value === undefined) setInner(id);
-    onChange?.(id);
+    if (id !== sel) onChange?.(id);
     setOpen(false);
     setQuery("");
   };

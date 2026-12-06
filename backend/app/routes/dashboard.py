@@ -21,7 +21,6 @@ from app.utils import units
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(get_business_user)])
 
 SALE_AMOUNT = revenue_sql()
-)
 
 
 def _transfers_by_branch(db: Session, date_from=None, date_to=None) -> dict[int, float]:

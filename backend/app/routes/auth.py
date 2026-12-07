@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
@@ -53,6 +55,7 @@ def _user_payload(db: Session, user: User) -> dict:
         "hr_approver": user.role == "owner" or bool(user.hr_approver),
         "accounting": can_use_accounting(db, user),
         "email": user.email,
+        "website": bool(os.environ.get("WEBSITE_URL")),
         "pos": bool(db.query(PosSettings).filter(PosSettings.web_url.isnot(None), PosSettings.api_key.isnot(None)).first()),
     }
 

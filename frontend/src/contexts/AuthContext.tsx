@@ -18,6 +18,7 @@ interface UserInfo {
   accounting?: boolean;
   email?: string | null;
   pos?: boolean;
+  website?: boolean;
 }
 
 interface AuthCtx {

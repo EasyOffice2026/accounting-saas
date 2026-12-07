@@ -1118,6 +1118,8 @@ export default {
   pos_unmapped: "Not mapped, skipped",
   pos_last_error: "Last sync failed",
   pos_sso_settings: "Settings for the POS server (single sign-on)",
+  website_admin: "Website",
+  website_open_failed: "Could not open the website dashboard",
   pos_open_failed: "Could not open the POS",
   not_mapped: "Not mapped",
   error: "Error",

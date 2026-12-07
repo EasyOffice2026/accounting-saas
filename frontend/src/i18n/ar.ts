@@ -1118,6 +1118,8 @@ export default {
   pos_unmapped: "غير مربوط، تم تخطيه",
   pos_last_error: "فشلت آخر مزامنة",
   pos_sso_settings: "إعدادات خادم نقاط البيع (الدخول الموحد)",
+  website_admin: "الموقع الإلكتروني",
+  website_open_failed: "تعذر فتح لوحة الموقع",
   pos_open_failed: "تعذر فتح نقاط البيع",
   not_mapped: "غير مربوط",
   error: "خطأ",

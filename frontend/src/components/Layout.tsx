@@ -15,6 +15,7 @@ const PERSONNEL_NAV = ["dashboard", "renewals", "hr", "cash_management", "expens
 const PURCHASE_NAV = ["dashboard", "procurement", "cash_management"];
 
 const POS_ITEM = { path: "#pos", icon: MonitorSmartphone, key: "pos" };
+const WEBSITE_ITEM = { path: "#website", icon: Globe, key: "website_admin" };
 
 const navItems: { path: string; icon: typeof LayoutDashboard; key: string; roles?: string[]; accounting?: boolean }[] = [
   { path: "/", icon: LayoutDashboard, key: "dashboard" },
@@ -36,17 +37,18 @@ const navItems: { path: string; icon: typeof LayoutDashboard; key: string; roles
 export default function Layout() {
   const { t, i18n } = useTranslation();
   const { user, logout } = useAuth();
-  const openPos = async () => {
+  const openSso = async (endpoint: string, failed: string) => {
     const tab = window.open("about:blank", "_blank");
-    const res = await apiFetch("/api/pos/sso", { method: "POST" });
+    const res = await apiFetch(endpoint, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.url) {
       if (tab) tab.location.href = data.url; else window.location.href = data.url;
     } else {
       tab?.close();
-      alert(data.detail || t("pos_open_failed"));
+      alert(data.detail || t(failed));
     }
   };
+  const openPos = () => openSso("/api/pos/sso", "pos_open_failed");
   const { selectedBrand, isGroupView, brands, selectBrand, setGroupView } = useBrand();
   const location = useLocation();
   const navigate = useNavigate();
@@ -130,9 +132,17 @@ export default function Layout() {
             })
             .flatMap((item, i, shown) => {
               const posAfter = item.key === "dashboard" || (i === 0 && !shown.some(x => x.key === "dashboard"));
-              return posAfter ? [item, POS_ITEM] : [item];
+              return posAfter ? [item, POS_ITEM, WEBSITE_ITEM] : [item];
             })
-            .map(({ path, icon: Icon, key }) => key === "pos" ? (
+            .map(({ path, icon: Icon, key }) => key === "website_admin" ? (
+            user?.website && user.email ? (
+            <button key="website" onClick={() => openSso(`/api/pos/website-sso${selectedBrand ? `?brand_id=${selectedBrand.id}` : ""}`, "website_open_failed")}
+              className="w-full flex items-center gap-3 px-6 py-2.5 text-sm text-emerald-100 hover:bg-emerald-600/50 transition-colors">
+              <Icon size={20} />
+              {t(key)}
+            </button>
+            ) : null
+            ) : key === "pos" ? (
             user?.pos && user.email ? (
             <button key="pos" onClick={openPos}
               className="w-full flex items-center gap-3 px-6 py-2.5 text-sm text-emerald-100 hover:bg-emerald-600/50 transition-colors">

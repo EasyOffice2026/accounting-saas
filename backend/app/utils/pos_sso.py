@@ -15,6 +15,13 @@ from app.models.pos import PosSettings
 
 AUDIENCE = os.environ.get("POS_SSO_AUDIENCE", "pos")
 TICKET_SECONDS = 60
+WEBSITE_AUDIENCE = "website"
+
+
+def website_slugs() -> dict[str, str]:
+    """WEBSITE_TENANTS="1=mdawra,2=khobz-maraei": each brand's restaurant on the website."""
+    pairs = [p.split("=", 1) for p in os.environ.get("WEBSITE_TENANTS", "").split(",") if "=" in p]
+    return {k.strip(): v.strip() for k, v in pairs}
 
 
 def _b64(data: bytes) -> str:
@@ -44,11 +51,11 @@ def jwks(db: Session, s: PosSettings) -> dict:
     return {"keys": [{"kty": "OKP", "crv": "Ed25519", "x": _b64(raw), "kid": _kid(raw), "alg": "EdDSA", "use": "sig"}]}
 
 
-def ticket(db: Session, s: PosSettings, issuer: str, user_id: int, email: str) -> str:
+def ticket(db: Session, s: PosSettings, issuer: str, user_id: int, email: str, audience: str = AUDIENCE) -> str:
     key = _private_key(db, s)
     now = int(time.time())
     header = {"alg": "EdDSA", "typ": "JWT", "kid": _kid(_public_raw(key))}
-    payload = {"iss": issuer, "aud": AUDIENCE, "sub": str(user_id), "email": email.lower(),
+    payload = {"iss": issuer, "aud": audience, "sub": str(user_id), "email": email.lower(),
                "jti": str(uuid.uuid4()), "iat": now, "exp": now + TICKET_SECONDS}
     signing_input = f"{_b64(json.dumps(header, separators=(',', ':')).encode())}." \
                     f"{_b64(json.dumps(payload, separators=(',', ':')).encode())}"

@@ -1,3 +1,4 @@
+import os
 from datetime import date
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -200,6 +201,23 @@ def sso(request: Request, db: Session = Depends(get_db), user: User = Depends(ge
         raise HTTPException(400, "Your user has no POS email. Ask the owner to add it in Settings > Users.")
     t = pos_sso.ticket(db, s, pos_sso.issuer_for(str(request.base_url)), user.id, user.email)
     return {"url": f"{s.web_url}/sso#ticket={t}"}
+
+
+@router.post("/website-sso")
+def website_sso(request: Request, brand_id: int | None = None, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """Opens the website admin of the brand, signed in as the same user (matched by email)."""
+    base = os.environ.get("WEBSITE_URL", "").rstrip("/")
+    slugs = pos_sso.website_slugs()
+    slug = slugs.get(str(brand_id)) if brand_id else None
+    slug = slug or next(iter(slugs.values()), None)
+    if not (base and slug):
+        raise HTTPException(400, "The website is not set up yet")
+    if not user.email:
+        raise HTTPException(400, "Your user has no email. Ask the owner to add it in Settings > Users.")
+    t = pos_sso.ticket(db, get_settings(db), pos_sso.issuer_for(str(request.base_url)), user.id, user.email,
+                       pos_sso.WEBSITE_AUDIENCE)
+    return {"url": f"{base}/r/{slug}/admin/sso#ticket={t}"}
 
 
 @router.post("/webhook")

@@ -38,7 +38,9 @@ export default function Layout() {
   const { t, i18n } = useTranslation();
   const { user, logout } = useAuth();
   const openSso = async (endpoint: string, failed: string) => {
-    const tab = window.open("about:blank", "_blank");
+    // Phones and in-app browsers often leave a pre-opened tab blank, so they open in this tab.
+    const sameTab = window.matchMedia("(pointer: coarse)").matches;
+    const tab = sameTab ? null : window.open("about:blank", "_blank");
     const res = await apiFetch(endpoint, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.url) {

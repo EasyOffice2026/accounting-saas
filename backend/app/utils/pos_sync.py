@@ -1,3 +1,4 @@
+import json
 import secrets
 import hmac
 import hashlib
@@ -131,6 +132,7 @@ def apply_days(db: Session, days: list[dict], d_from: date, d_to: date, user_id:
     seen: set[tuple[int, date]] = set()
 
     totals: dict[tuple[int, date], tuple[dict, dict]] = {}
+    delivery: dict[tuple[int, date], dict] = {}
     for day in days:
         local_bid = branch_map.get(day["branchId"])
         if not local_bid:
@@ -145,6 +147,11 @@ def apply_days(db: Session, days: list[dict], d_from: date, d_to: date, user_id:
                 sales[channel] += _money(line["amount"])
             else:
                 unmapped_methods.add(line["method"])
+        for line in day.get("deliveryCharges", []):
+            channel = method_map.get(line["method"])
+            if channel in sales:
+                d = delivery.setdefault(key, {})
+                d[channel] = d.get(channel, Decimal(0)) + _money(line["amount"])
         for line in day.get("refunds", []):
             channel = method_map.get(line["method"])
             if channel in cancelled:
@@ -165,6 +172,8 @@ def apply_days(db: Session, days: list[dict], d_from: date, d_to: date, user_id:
             setattr(sale, f"foodics_{c}", float(round(v, 3)))
         for c, v in cancelled.items():
             setattr(sale, f"cancelled_{c}", float(round(v, 3)))
+        charges = {c: float(round(v, 3)) for c, v in delivery.get((local_bid, day_date), {}).items() if v}
+        sale.delivery_charges = json.dumps(charges, sort_keys=True) if charges else None
 
     # A day the POS no longer reports (every order voided) must not keep old system figures.
     mapped = set(branch_map.values())
@@ -177,6 +186,7 @@ def apply_days(db: Session, days: list[dict], d_from: date, d_to: date, user_id:
                 setattr(sale, f"foodics_{c}", 0)
             for c in CANCEL_CHANNELS:
                 setattr(sale, f"cancelled_{c}", 0)
+            sale.delivery_charges = None
 
     db.commit()
     return {

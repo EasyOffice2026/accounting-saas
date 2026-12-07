@@ -1,3 +1,4 @@
+import json
 from sqlalchemy import Column, Integer, String, Float, Date, ForeignKey, DateTime, Text
 from datetime import datetime, timezone
 from app.database import Base
@@ -40,6 +41,8 @@ class Sale(Base):
     cancelled_jahez = Column(Float, default=0)
     cancelled_snoonu = Column(Float, default=0)
     cancelled_website = Column(Float, default=0)
+    # Delivery charges inside the POS sales, per payment method, as JSON {"website": 0.5}; booked as delivery income.
+    delivery_charges = Column(Text, nullable=True)
     # Attachment
     attachment_path = Column(String, nullable=True)
     notes = Column(Text, nullable=True)
@@ -79,6 +82,14 @@ def has_count(s) -> bool:
 
 def pos_net(s, m: str) -> float:
     return _f(s, f"foodics_{m}") - _f(s, f"cancelled_{m}")
+
+
+def delivery(s, m: str) -> float:
+    """Delivery charges collected through a payment method on the day (part of its POS sales)."""
+    try:
+        return float(json.loads(s.delivery_charges or "{}").get(m, 0) or 0)
+    except (ValueError, AttributeError):
+        return 0.0
 
 
 def revenue(s, m: str) -> float:

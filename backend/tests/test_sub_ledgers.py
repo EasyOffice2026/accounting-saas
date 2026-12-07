@@ -114,3 +114,17 @@ def test_revenue_is_pos_sales_count_difference_is_short_over_and_uncounted_day_w
     assert (rows["sales"]["system"], rows["sales"]["ledger"]) == (26, 26)
     assert (rows["short_over"]["system"], rows["short_over"]["ledger"]) == (-0.5, -0.5)
     assert [(p["date"], p["amount"]) for p in rec["pending_closing"]] == [("2026-11-06", 10)]
+
+
+def test_delivery_charges_are_delivery_income_of_the_branch(db):
+    db.add(Sale(branch_id=3, date=date(2026, 11, 6), foodics_website=3.3, foodics_cash=2.0,
+                delivery_charges='{"website": 0.5}'))
+    db.commit()
+    sync_ledger(db)
+    b = balances(db)
+    assert b[("4100-03-09", "Sales - Al Jahra - Website")] == -2.8
+    assert b[("4100-03-01", "Sales - Al Jahra - Cash")] == -2.0
+    assert b[("4300-03", "Delivery income - Al Jahra")] == -0.5
+    assert b[("1150-03", "POS sales awaiting daily closing - Al Jahra")] == 5.3
+    jahra = income_statement_data(db, 1, None, None, 3)
+    assert jahra["total_revenue"] == 5.3

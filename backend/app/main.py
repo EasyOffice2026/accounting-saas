@@ -500,6 +500,9 @@ def _migrate_columns():
 
         # Sales: add snoonu and cancelled columns
         if "sales" in insp.get_table_names():
+            if "delivery_charges" not in [c["name"] for c in insp.get_columns("sales")]:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN delivery_charges TEXT"))
+                conn.commit()
             cols = [c["name"] for c in insp.get_columns("sales")]
             if "foodics_snoonu" not in cols:
                 conn.execute(text("ALTER TABLE sales ADD COLUMN foodics_snoonu FLOAT DEFAULT 0"))

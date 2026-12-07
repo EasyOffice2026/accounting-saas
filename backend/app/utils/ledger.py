@@ -25,7 +25,7 @@ from app.models.procurement import ProcOrder, ProcInvoice, ProcPayment
 from app.models.purchase import PurchaseOrder, PurchaseCategory, Invoice
 from app.models.transfer import TransferOrder, TransferOrderLine, TransferItem
 from app.models.renewal import RenewalRequest
-from app.models.sale import Sale, SALE_METHODS, revenue as sale_revenue, has_count as sale_has_count
+from app.models.sale import Sale, SALE_METHODS, revenue as sale_revenue, has_count as sale_has_count, delivery as sale_delivery
 from app.models.pos import PosSettings, PosStockCost
 from app.utils.chart_template import CHART_TEMPLATE
 from app.utils.ledger_access import get_settings
@@ -40,6 +40,7 @@ EXTRA_ACCOUNTS = [
     ("1225", "TAP receivable (website orders)", "مستحق من تاب (طلبات الموقع الإلكتروني)", "ASSET", "receivable", "1200", False, "CurrentTradeReceivables"),
     ("1280", "Due from related parties", "مستحق من أطراف ذات علاقة", "ASSET", "receivable", "1200", False, "OtherCurrentReceivables"),
     ("4100", "Sales", "المبيعات", "REVENUE", "sales", "4000", True, "RevenueFromSaleOfGoods"),
+    ("4300", "Delivery income", "إيرادات التوصيل", "REVENUE", "sales", "4000", False, "RevenueFromRenderingOfServices"),
     ("1150", "POS sales awaiting daily closing", "مبيعات نقاط البيع بانتظار الإقفال اليومي", "ASSET", "cash", "1100", False, "CashOnHand"),
     ("6295", "Cash short and over", "العجز والزيادة في النقدية", "EXPENSE", "operating_expense", "6000", False, "OtherExpenseByNature"),
 ]
@@ -291,9 +292,14 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
                     e.cr(L.setting(brand, "cash_short_over"), diff, s.branch_id, f"{label} {'over' if diff > 0 else 'short'}")
         else:
             e.dr(L.setting(brand, "awaiting_closing"), sum(rev.values()), s.branch_id, "No daily closing yet")
+        # Delivery charges paid with the food are delivery income, not sales.
+        fees = {m: sale_delivery(s, m) for m in SALE_METHODS}
         for i, (m, label, _) in enumerate(SALES_METHODS):
-            if abs(rev[m]) > EPS:
-                e.cr(L.sales(brand, s.branch_id, i), rev[m], s.branch_id, label)
+            food = _r(rev[m] - fees[m])
+            if abs(food) > EPS:
+                e.cr(L.sales(brand, s.branch_id, i), food, s.branch_id, label)
+        if abs(sum(fees.values())) > EPS:
+            e.cr(L.code(brand, "4300"), _r(sum(fees.values())), s.branch_id, "Delivery charges")
         out.append(e)
 
     pcats = {c.id: c.name for c in db.query(PurchaseCategory).all()}

@@ -1042,10 +1042,10 @@ def export_purchase_order_pdf(order_id: int, db: Session = Depends(get_db),
         name_en = item.item_name or ""
         name_ar_raw = getattr(item, "item_name_ar", None) or ""
         if name_ar_raw and name_ar_raw.strip() != name_en.strip():
-            item_cell = Paragraph(f"<font name='{font_en}' size='8'>{para(name_en, font_en, 8, 58 * mm)}</font><br/><font name='{font_ar}' size='9'>{para(name_ar_raw, font_ar, 9, 58 * mm)}</font>",
+            item_cell = Paragraph(f"<font name='{font_en}' size='8'>{para(name_en, font_en, 8, 56 * mm)}</font><br/><font name='{font_ar}' size='9'>{para(name_ar_raw, font_ar, 9, 56 * mm)}</font>",
                                    ParagraphStyle("item_bi", fontName=font_ar, fontSize=9, leading=13))
         elif _has_arabic(name_en):
-            item_cell = Paragraph(f"<font name='{font_ar}' size='9'>{para(name_en, font_ar, 9, 58 * mm)}</font>",
+            item_cell = Paragraph(f"<font name='{font_ar}' size='9'>{para(name_en, font_ar, 9, 56 * mm)}</font>",
                                    ParagraphStyle("item_ar", fontName=font_ar, fontSize=9, leading=12))
         else:
             item_cell = Paragraph(f"<font name='{font_en}' size='8'>{para(name_en)}</font>",

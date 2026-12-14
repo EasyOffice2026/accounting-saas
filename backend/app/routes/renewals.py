@@ -1276,13 +1276,13 @@ def request_form_pdf(req_id: int, db: Session = Depends(get_db), user: User = De
          Paragraph("Status", bold), Paragraph(para(d["status_label"]), normal)],
         [Paragraph("Request Date", bold), Paragraph(d["requested_at"], normal),
          Paragraph("Urgency", bold), Paragraph(d["urgency"].title(), normal)],
-        [Paragraph("Prepared By", bold), Paragraph(para(d["requested_by_name"], width=58 * mm), normal),
+        [Paragraph("Prepared By", bold), Paragraph(para(d["requested_by_name"], width=54 * mm), normal),
          Paragraph("Request Type", bold), Paragraph(kind, normal)],
-        [Paragraph("Name", bold), Paragraph("<br/>".join(x for x in (para(d['subject_name'], width=58 * mm), para(d['subject_name_ar'], width=58 * mm) if d['subject_name_ar'] and d['subject_name_ar'] != d['subject_name'] else "") if x), normal),
+        [Paragraph("Name", bold), Paragraph("<br/>".join(x for x in (para(d['subject_name'], width=54 * mm), para(d['subject_name_ar'], width=54 * mm) if d['subject_name_ar'] and d['subject_name_ar'] != d['subject_name'] else "") if x), normal),
          Paragraph(id_label, bold), Paragraph(d["subject_id_no"], normal)],
-        [Paragraph("Branch", bold), Paragraph(para(d["branch_name"], width=58 * mm), normal),
-         Paragraph("Position / Authority", bold), Paragraph(para(d["subject_position"], width=53 * mm), normal)],
-        [Paragraph("Company / Employer", bold), Paragraph(para(d["subject_employer"], width=58 * mm), normal),
+        [Paragraph("Branch", bold), Paragraph(para(d["branch_name"], width=54 * mm), normal),
+         Paragraph("Position / Authority", bold), Paragraph(para(d["subject_position"], width=49 * mm), normal)],
+        [Paragraph("Company / Employer", bold), Paragraph(para(d["subject_employer"], width=54 * mm), normal),
          Paragraph("", bold), Paragraph("", normal)],
     ]
     it = Table(info, colWidths=[30 * mm, 60 * mm, 35 * mm, 55 * mm])
@@ -1298,8 +1298,8 @@ def request_form_pdf(req_id: int, db: Session = Depends(get_db), user: User = De
     lines = [["#", "Type", "Description", "Old Expiry", "New Expiry", "Qty", "Fee", "Extra", "Total", "Actual"]]
     for i, ln in enumerate(d["lines"], 1):
         qty = ln.get("qty", 1) or 1
-        lines.append([str(i), Paragraph(para(f"{ln['type_name']}\n{ln['type_name_ar']}", size=7.5, width=29 * mm), cellp),
-                      Paragraph(para(ln["description"] or "", size=7.5, width=33 * mm), cellp),
+        lines.append([str(i), Paragraph(para(f"{ln['type_name']}\n{ln['type_name_ar']}", size=7.5, width=27 * mm), cellp),
+                      Paragraph(para(ln["description"] or "", size=7.5, width=31 * mm), cellp),
                       ln["current_expiry"], ln["new_expiry"], f"{qty:g}", _fmt_amt(ln["fee"]),
                       _fmt_amt(ln["extra_charges"]) + (f"\n{shape(ln['extra_desc'])}" if ln["extra_desc"] else ""),
                       _fmt_amt(ln["line_total"]),

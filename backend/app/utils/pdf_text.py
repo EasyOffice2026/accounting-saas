@@ -30,7 +30,8 @@ def shape(text) -> str:
 
 
 def para(text, font: str = "DejaVuSans", size: float = 9, width: float = 0) -> str:
-    """Paragraph markup for a value. With a width, Arabic is wrapped before reordering so lines read top-down."""
+    """Paragraph markup for a value. With a width (the cell width minus its padding), Arabic is wrapped
+    before reordering so lines read top-down."""
     s = "" if text is None else str(text)
     if not has_arabic(s):
         return escape(s).replace("\n", "<br/>")
@@ -44,7 +45,7 @@ def para(text, font: str = "DejaVuSans", size: float = 9, width: float = 0) -> s
         line = ""
         for word in raw.split():
             cand = f"{line} {word}".strip()
-            if line and stringWidth(shape(cand), font, size) > width:
+            if line and stringWidth(shape(cand), font, size) > width * 0.97:
                 out.append(shape(line))
                 line = word
             else:

@@ -1119,13 +1119,13 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
     info = [
         [Paragraph("PO No", bold), Paragraph(d["po_no"], normal), Paragraph("Status", bold), Paragraph(para(d["status_label"]), normal)],
         [Paragraph("PO Date", bold), Paragraph(d["date"], normal), Paragraph("Expected Delivery", bold), Paragraph(d["expected_date"] or "-", normal)],
-        [Paragraph("Supplier", bold), Paragraph(para(sup.name if sup else "", width=56 * mm), normal), Paragraph("Payment Terms", bold),
+        [Paragraph("Supplier", bold), Paragraph(para(sup.name if sup else "", width=54 * mm), normal), Paragraph("Payment Terms", bold),
          Paragraph("Cash" if o.payment_type == "cash" else "Credit", normal)],
         [Paragraph("Supplier Contact", bold), Paragraph(" / ".join(x for x in [sup.whatsapp if sup else "", sup.email if sup else ""] if x) or "-", normal),
-         Paragraph("Category", bold), Paragraph(para(d["category_name"] or "-", width=46 * mm), normal)],
-        [Paragraph("Deliver To (reference)", bold), Paragraph(para(d["delivery_location"] or "-", width=56 * mm), normal),
-         Paragraph("Prepared By", bold), Paragraph(para(d["created_by_name"], width=46 * mm), normal)],
-        [Paragraph("Approved By", bold), Paragraph(para(f"{d['approved_by_name']} {d['approved_at']}".strip() or "-", width=56 * mm), normal),
+         Paragraph("Category", bold), Paragraph(para(d["category_name"] or "-", width=44 * mm), normal)],
+        [Paragraph("Deliver To (reference)", bold), Paragraph(para(d["delivery_location"] or "-", width=54 * mm), normal),
+         Paragraph("Prepared By", bold), Paragraph(para(d["created_by_name"], width=44 * mm), normal)],
+        [Paragraph("Approved By", bold), Paragraph(para(f"{d['approved_by_name']} {d['approved_at']}".strip() or "-", width=54 * mm), normal),
          Paragraph("Ordered On", bold), Paragraph(d["ordered_at"] or "-", normal)],
     ]
     it = Table(info, colWidths=[35 * mm, 60 * mm, 35 * mm, 50 * mm])
@@ -1139,10 +1139,10 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
     rows = [[Paragraph("#", bold), Paragraph("Item", bold), Paragraph("Packaging", bold), Paragraph("Unit", bold),
              Paragraph("Qty", rightb), Paragraph("Unit Price", rightb), Paragraph("Total (KD)", rightb)]]
     for n, li in enumerate(d["items"], 1):
-        name = para(li["item_name"], width=66 * mm)
+        name = para(li["item_name"], width=64 * mm)
         if li["item_name_ar"] and li["item_name_ar"].strip() != (li["item_name"] or "").strip():
-            name += "<br/>" + para(li["item_name_ar"], width=66 * mm)
-        rows.append([Paragraph(str(n), normal), Paragraph(name, normal), Paragraph(para(li["packaging"] or "-", width=26 * mm), normal),
+            name += "<br/>" + para(li["item_name_ar"], width=64 * mm)
+        rows.append([Paragraph(str(n), normal), Paragraph(name, normal), Paragraph(para(li["packaging"] or "-", width=24 * mm), normal),
                      Paragraph(para(li["unit"]), normal), Paragraph(f"{li['quantity']:g}", right),
                      Paragraph(f"{li['unit_price']:.3f}", right), Paragraph(f"{li['total']:.3f}", right)])
     rows.append([Paragraph("", normal), Paragraph("TOTAL", bold), "", "", "", "", Paragraph(f"{d['total']:.3f}", rightb)])

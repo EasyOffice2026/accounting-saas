@@ -165,6 +165,10 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
         s = s[:max_len] + ".." if len(s) > max_len else s
         return _shape(s)
 
+    def _clip(val, max_len):
+        s = "" if val is None else str(val)
+        return s[:max_len] + ".." if len(s) > max_len else s
+
     weights = col_weights or [1] * len(header)
     avail_width = page_size[0] - 20 * mm
     col_widths = [avail_width * w / sum(weights) for w in weights]
@@ -181,8 +185,8 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
         if r >= first_summary:
             table_data.append([trunc(v, 25 if weights[i] <= 1 else 40) for i, v in enumerate(row)])
         else:
-            table_data.append([Paragraph(para("" if v is None else v, "DejaVuSans", 7, col_widths[i] - 4), cell_style)
-                               for i, v in enumerate(row)])
+            table_data.append([Paragraph(para(_clip(v, 80 if weights[i] <= 1 else 160), "DejaVuSans", 7, col_widths[i] - 4),
+                                         cell_style) for i, v in enumerate(row)])
     if is_ar:
         table_data = [list(reversed(r)) for r in table_data]
         col_widths = list(reversed(col_widths))

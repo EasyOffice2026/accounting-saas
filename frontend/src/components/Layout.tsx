@@ -10,6 +10,7 @@ import {
 import { useState } from "react";
 
 const PERSONNEL_NAV = ["dashboard", "renewals", "hr", "cash_management", "expenses"];
+const HR_OFFICER_NAV = [...PERSONNEL_NAV, "purchases"];
 const PURCHASE_NAV = ["dashboard", "procurement", "cash_management"];
 
 const navItems: { path: string; icon: typeof LayoutDashboard; key: string; roles?: string[]; accounting?: boolean }[] = [
@@ -102,7 +103,8 @@ export default function Layout() {
           {navItems
             .filter(item => !item.accounting || !!user?.accounting)
             .filter(item => !item.roles || item.roles.includes(user?.role || ""))
-            .filter(item => !["personnel", "personnel_manager", "hr_officer"].includes(user?.role || "") || PERSONNEL_NAV.includes(item.key))
+            .filter(item => !["personnel", "personnel_manager"].includes(user?.role || "") || PERSONNEL_NAV.includes(item.key))
+            .filter(item => user?.role !== "hr_officer" || HR_OFFICER_NAV.includes(item.key))
             .filter(item => !["purchase_officer", "purchase_manager"].includes(user?.role || "") || PURCHASE_NAV.includes(item.key))
             .filter(item => user?.role !== "staff" || item.key !== "dashboard")
             .filter(item => {

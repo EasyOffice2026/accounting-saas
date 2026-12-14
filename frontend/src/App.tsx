@@ -44,6 +44,7 @@ function ProtectedRoutes() {
   const isPersonnel = ["personnel", "personnel_manager", "hr_officer"].includes(user?.role || "");
   const isPurchase = ["purchase_officer", "purchase_manager"].includes(user?.role || "");
   const restricted = isPersonnel || isPurchase;
+  const isHrOfficer = user?.role === "hr_officer";
   const isBranch = user?.role === "staff" || (!!user?.read_only && !!user?.allowed_tabs && !user.allowed_tabs.includes("dashboard"));
   const branchHome = (() => {
     const tabs = user?.allowed_tabs;
@@ -56,8 +57,8 @@ function ProtectedRoutes() {
       <Route element={<Layout />}>
         <Route path="/" element={isBranch ? <Navigate to={branchHome} replace /> : isPersonnel ? <PersonnelDashboardPage /> : isPurchase ? <PurchaseDashboardPage /> : <DashboardPage />} />
         <Route path="/sales" element={restricted ? <Navigate to="/" /> : <SalesPage />} />
-        <Route path="/purchases" element={restricted ? <Navigate to="/" /> : <PurchasesPage />} />
-        <Route path="/procurement" element={isPersonnel || user?.role === "staff" ? <Navigate to="/" /> : <ProcurementPage />} />
+        <Route path="/purchases" element={restricted && !isHrOfficer ? <Navigate to="/" /> : <PurchasesPage />} />
+        <Route path="/procurement" element={(isPersonnel && !isHrOfficer) || user?.role === "staff" ? <Navigate to="/" /> : <ProcurementPage />} />
         <Route path="/expenses" element={isPurchase ? <Navigate to="/" /> : <ExpensesPage />} />
         <Route path="/hr" element={isPurchase ? <Navigate to="/" /> : <HRPage />} />
         <Route path="/renewals" element={isPurchase ? <Navigate to="/" /> : <RenewalsPage />} />

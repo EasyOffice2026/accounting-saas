@@ -99,6 +99,16 @@ PURCHASE_ALLOWED_PREFIXES = ("/api/auth/", "/api/procurement/", "/api/cash/", "/
                              "/api/purchases/suppliers", "/api/purchases/categories")
 
 
+PURCHASE_ACCESS_HR_ROLES = ("hr_officer",)
+
+
+def get_purchases_user(user: User = Depends(get_current_user)) -> User:
+    """Branch purchases: business roles plus the HR Officer."""
+    if user.role in MODULE_RESTRICTED_ROLES and user.role not in PURCHASE_ACCESS_HR_ROLES:
+        raise HTTPException(status_code=403, detail="Not available for this role")
+    return user
+
+
 def get_business_user(user: User = Depends(get_current_user)) -> User:
     """Sales / purchases / operating dashboard are not available to module-restricted roles."""
     if user.role in MODULE_RESTRICTED_ROLES:

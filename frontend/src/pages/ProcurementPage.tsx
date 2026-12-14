@@ -297,7 +297,7 @@ export default function ProcurementPage({ embedded = false }: { embedded?: boole
       {err && <div className="text-sm text-red-700">{err}</div>}
 
       {isMaster && (
-        <SupplierMasterTabs tab={tab as "catalog" | "categories"} canDelete={!isOfficer} canManageCategories
+        <SupplierMasterTabs tab={tab as "catalog" | "categories"} canDelete={!isOfficer && user?.role !== "hr_officer"} canManageCategories
           showSupplierForm={showSupplierForm} onCloseSupplierForm={() => setShowSupplierForm(false)} onChanged={loadRefs} />
       )}
 

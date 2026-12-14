@@ -409,7 +409,7 @@ export default function PurchasesPage() {
     apiDownload(`/api/export/purchases/${fmt}${listParams(branchFilter)}`, `purchases.${ext}`);
   };
 
-  const modeBar = isManager && (
+  const modeBar = (isManager || user?.role === "hr_officer") && (
     <div className="flex gap-1 mb-4 bg-emerald-50 border border-emerald-200 p-1 rounded-lg w-fit">
       {(["branch", "central"] as const).map(m => (
         <button key={m} onClick={() => setMode(m)}

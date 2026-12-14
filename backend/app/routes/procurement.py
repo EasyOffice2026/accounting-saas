@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/procurement", tags=["procurement"])
 PURCHASE_OFFICER_ROLE = "purchase_officer"
 PURCHASE_MANAGER_ROLE = "purchase_manager"
 PURCHASE_ROLES = (PURCHASE_OFFICER_ROLE, PURCHASE_MANAGER_ROLE)  # restricted to the purchase module
-PROC_ROLES = ("owner", "manager", "accountant", PURCHASE_OFFICER_ROLE, PURCHASE_MANAGER_ROLE)
+PROC_ROLES = ("owner", "manager", "accountant", PURCHASE_OFFICER_ROLE, PURCHASE_MANAGER_ROLE, "hr_officer")
 APPROVER_ROLES = ("owner", "accountant", PURCHASE_MANAGER_ROLE)
 PAYER_ROLES = ("owner", "accountant", PURCHASE_MANAGER_ROLE)  # pay invoices / manage the Purchase Office cash
 PURCHASE_BRANCH_PREFIX = "Purchase Office"

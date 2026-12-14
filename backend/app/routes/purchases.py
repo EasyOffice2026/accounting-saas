@@ -11,20 +11,20 @@ from app.models.purchase import (
 )
 from app.models.branch import Branch
 from app.models.user import User
-from app.utils.auth import get_current_user, get_business_user
+from app.utils.auth import get_current_user, get_purchases_user
 from app.routes.hr import _brand_branch_ids
 from app.utils.dates import apply_date_range
 
-router = APIRouter(prefix="/api/purchases", tags=["purchases"], dependencies=[Depends(get_business_user)])
+router = APIRouter(prefix="/api/purchases", tags=["purchases"], dependencies=[Depends(get_purchases_user)])
 # Supplier / item / category master data is shared with the Purchase Office, so it is not business-guarded.
 def _master_user(user: User = Depends(get_current_user)) -> User:
-    if user.role.startswith("personnel") or user.role == "hr_officer":
+    if user.role.startswith("personnel"):
         raise HTTPException(status_code=403, detail="Not available for this role")
     return user
 
 
 master_router = APIRouter(prefix="/api/purchases", tags=["purchases"], dependencies=[Depends(_master_user)])
-MASTER_ADMIN_ROLES = ("owner", "manager", "accountant", "purchase_officer", "purchase_manager")
+MASTER_ADMIN_ROLES = ("owner", "manager", "accountant", "purchase_officer", "purchase_manager", "hr_officer")
 MASTER_DELETE_ROLES = ("owner", "manager", "accountant", "purchase_manager")
 
 

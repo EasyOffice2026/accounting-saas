@@ -12,6 +12,7 @@ from app.models.hr import Employee, SalaryPayment, Brand
 from app.models.cash import CashBalance
 from app.models.branch import Branch
 from app.utils.auth import get_current_user, get_business_user, get_purchases_user
+from app.utils.pdf_text import para, shape
 from app.models.user import User
 from app.routes.hr import SALARY_VISIBLE_ROLES, _brand_branch_ids, _exclude_left_employees
 from app.utils.dates import apply_date_range
@@ -140,10 +141,7 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
     if "DejaVuSans-Bold" not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(TTFont("DejaVuSans-Bold", _dvsb))
 
-    def _shape(s: str) -> str:
-        if any("\u0600" <= ch <= "\u06FF" for ch in s):
-            return get_display(arabic_reshaper.reshape(s))
-        return s
+    _shape = shape
 
     is_ar = lang == "ar"
     buf = io.BytesIO()
@@ -168,28 +166,29 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
         return _shape(s)
 
     weights = col_weights or [1] * len(header)
+    avail_width = page_size[0] - 20 * mm
+    col_widths = [avail_width * w / sum(weights) for w in weights]
     hdr_style = ParagraphStyle("hdr", fontName="DejaVuSans-Bold", fontSize=7, leading=8.5,
                                alignment=1, textColor=colors.white)
 
-    def hdr_cell(h):
-        h = str(h)
-        if any("\u0600" <= ch <= "\u06FF" for ch in h):
-            return _shape(h)
-        return Paragraph(h.replace("&", "&amp;").replace("<", "&lt;"), hdr_style)
+    def hdr_cell(h, width):
+        return Paragraph(para(h, "DejaVuSans-Bold", 7, width - 4), hdr_style)
 
-    table_data = [[hdr_cell(h) for h in header]]
-    for row in data:
-        table_data.append([trunc(v, 25 if weights[i] <= 1 else 40) for i, v in enumerate(row)])
+    table_data = [[hdr_cell(h, col_widths[i]) for i, h in enumerate(header)]]
+    cell_style = ParagraphStyle("cell", fontName="DejaVuSans", fontSize=7, leading=8.5, alignment=1)
+    first_summary = len(data) - summary_rows if summary_rows > 0 else len(data)
+    for r, row in enumerate(data):
+        if r >= first_summary:
+            table_data.append([trunc(v, 25 if weights[i] <= 1 else 40) for i, v in enumerate(row)])
+        else:
+            table_data.append([Paragraph(para("" if v is None else v, "DejaVuSans", 7, col_widths[i] - 4), cell_style)
+                               for i, v in enumerate(row)])
     if is_ar:
         table_data = [list(reversed(r)) for r in table_data]
-        weights = list(reversed(weights))
+        col_widths = list(reversed(col_widths))
 
     if not table_data or len(table_data) < 2:
         table_data.append(["No data"] + [""] * (len(header) - 1))
-
-    num_cols = len(header)
-    avail_width = page_size[0] - 20 * mm
-    col_widths = [avail_width * w / sum(weights) for w in weights]
 
     t = Table(table_data, colWidths=col_widths, repeatRows=1)
     style_cmds = [
@@ -992,10 +991,10 @@ def export_purchase_order_pdf(order_id: int, db: Session = Depends(get_db),
     po_info = [
         [Paragraph(f"<b>PO Number / {_ar('رقم الطلب')}:</b> PO-{po.id:04d}", normal_style),
          Paragraph(f"<b>Date / {_ar('التاريخ')}:</b> {po.date}", normal_style)],
-        [Paragraph(f"<b>Branch / {_ar('الفرع')}:</b> {branch.name if branch else 'N/A'}", normal_style),
+        [Paragraph(f"<b>Branch / {_ar('الفرع')}:</b> {shape(branch.name) if branch else 'N/A'}", normal_style),
          Paragraph(f"<b>Payment / {_ar('الدفع')}:</b> {po.payment_type.title()}", normal_style)],
         [Paragraph(f"<b>Status / {_ar('الحالة')}:</b> {po.status.title()}", normal_style),
-         Paragraph(f"<b>Delivery / {_ar('التسليم')}:</b> {po.delivery_location or 'N/A'}", normal_style)],
+         Paragraph(f"<b>Delivery / {_ar('التسليم')}:</b> {para(po.delivery_location) or 'N/A'}", normal_style)],
     ]
     info_table = Table(po_info, colWidths=[90 * mm, 90 * mm])
     info_table.setStyle(TableStyle([
@@ -1042,21 +1041,20 @@ def export_purchase_order_pdf(order_id: int, db: Session = Depends(get_db),
         grand_total += row_total
         name_en = item.item_name or ""
         name_ar_raw = getattr(item, "item_name_ar", None) or ""
-        name_ar = _ar(name_ar_raw) if name_ar_raw else ""
-        if name_ar:
-            item_cell = Paragraph(f"<font name='{font_en}' size='8'>{name_en}</font><br/><font name='{font_ar}' size='9'>{name_ar}</font>",
+        if name_ar_raw and name_ar_raw.strip() != name_en.strip():
+            item_cell = Paragraph(f"<font name='{font_en}' size='8'>{para(name_en, font_en, 8, 58 * mm)}</font><br/><font name='{font_ar}' size='9'>{para(name_ar_raw, font_ar, 9, 58 * mm)}</font>",
                                    ParagraphStyle("item_bi", fontName=font_ar, fontSize=9, leading=13))
         elif _has_arabic(name_en):
-            item_cell = Paragraph(f"<font name='{font_ar}' size='9'>{_ar(name_en)}</font>",
+            item_cell = Paragraph(f"<font name='{font_ar}' size='9'>{para(name_en, font_ar, 9, 58 * mm)}</font>",
                                    ParagraphStyle("item_ar", fontName=font_ar, fontSize=9, leading=12))
         else:
-            item_cell = Paragraph(f"<font name='{font_en}' size='8'>{name_en}</font>",
+            item_cell = Paragraph(f"<font name='{font_en}' size='8'>{para(name_en)}</font>",
                                    ParagraphStyle("item_en", fontName=font_en, fontSize=8, leading=10))
         table_data.append([
             str(idx),
             item_cell,
             f"{item.quantity:.2f}",
-            item.unit or "",
+            shape(item.unit or ""),
             f"{item.unit_price:.3f}",
             f"{row_total:.3f}",
         ])
@@ -1200,15 +1198,15 @@ def export_expense_pdf(expense_id: int, db: Session = Depends(get_db),
     info_data = [
         [f"Expense # / {_ar('رقم المصروف')}", f"EXP-{exp.id:04d}"],
         [f"Date / {_ar('التاريخ')}", str(exp.date)],
-        [f"Branch / {_ar('الفرع')}", branch.name if branch else "N/A"],
-        [f"Category / {_ar('الفئة')}", category.name if category else "N/A"],
-        [f"Supplier / {_ar('المورد')}", supplier.name if supplier else "N/A"],
-        [f"Description / {_ar('الوصف')}", exp.description],
+        [f"Branch / {_ar('الفرع')}", shape(branch.name) if branch else "N/A"],
+        [f"Category / {_ar('الفئة')}", shape(category.name) if category else "N/A"],
+        [f"Supplier / {_ar('المورد')}", shape(supplier.name) if supplier else "N/A"],
+        [f"Description / {_ar('الوصف')}", Paragraph(para(exp.description, font_en, 10, 90 * mm), ParagraphStyle("desc", fontName=font_en, fontSize=10, leading=13))],
         [f"Amount / {_ar('المبلغ')}", f"KD {exp.amount:.3f}"],
         [f"Payment / {_ar('الدفع')}", exp.payment_method.title()],
     ]
     if exp.notes:
-        info_data.append([f"Notes / {_ar('ملاحظات')}", exp.notes])
+        info_data.append([f"Notes / {_ar('ملاحظات')}", Paragraph(para(exp.notes, font_en, 10, 90 * mm), ParagraphStyle("notes", fontName=font_en, fontSize=10, leading=13))])
 
     info_table = Table(info_data, colWidths=[75 * mm, 95 * mm])
     info_table.setStyle(TableStyle([

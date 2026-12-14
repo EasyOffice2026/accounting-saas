@@ -1083,6 +1083,7 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
     import arabic_reshaper
     from bidi.algorithm import get_display
 
+    from app.utils.pdf_text import para
     _require(user)
     o = _get_order(db, user, order_id)
     d = order_out(db, o, detail=True)
@@ -1116,15 +1117,15 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
     el.append(Spacer(1, 4 * mm))
 
     info = [
-        [Paragraph("PO No", bold), Paragraph(d["po_no"], normal), Paragraph("Status", bold), Paragraph(d["status_label"], normal)],
+        [Paragraph("PO No", bold), Paragraph(d["po_no"], normal), Paragraph("Status", bold), Paragraph(para(d["status_label"]), normal)],
         [Paragraph("PO Date", bold), Paragraph(d["date"], normal), Paragraph("Expected Delivery", bold), Paragraph(d["expected_date"] or "-", normal)],
-        [Paragraph("Supplier", bold), Paragraph(sup.name if sup else "", normal), Paragraph("Payment Terms", bold),
+        [Paragraph("Supplier", bold), Paragraph(para(sup.name if sup else "", width=56 * mm), normal), Paragraph("Payment Terms", bold),
          Paragraph("Cash" if o.payment_type == "cash" else "Credit", normal)],
         [Paragraph("Supplier Contact", bold), Paragraph(" / ".join(x for x in [sup.whatsapp if sup else "", sup.email if sup else ""] if x) or "-", normal),
-         Paragraph("Category", bold), Paragraph(d["category_name"] or "-", normal)],
-        [Paragraph("Deliver To (reference)", bold), Paragraph(d["delivery_location"] or "-", normal),
-         Paragraph("Prepared By", bold), Paragraph(d["created_by_name"], normal)],
-        [Paragraph("Approved By", bold), Paragraph(f"{d['approved_by_name']} {d['approved_at']}".strip() or "-", normal),
+         Paragraph("Category", bold), Paragraph(para(d["category_name"] or "-", width=46 * mm), normal)],
+        [Paragraph("Deliver To (reference)", bold), Paragraph(para(d["delivery_location"] or "-", width=56 * mm), normal),
+         Paragraph("Prepared By", bold), Paragraph(para(d["created_by_name"], width=46 * mm), normal)],
+        [Paragraph("Approved By", bold), Paragraph(para(f"{d['approved_by_name']} {d['approved_at']}".strip() or "-", width=56 * mm), normal),
          Paragraph("Ordered On", bold), Paragraph(d["ordered_at"] or "-", normal)],
     ]
     it = Table(info, colWidths=[35 * mm, 60 * mm, 35 * mm, 50 * mm])
@@ -1138,9 +1139,11 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
     rows = [[Paragraph("#", bold), Paragraph("Item", bold), Paragraph("Packaging", bold), Paragraph("Unit", bold),
              Paragraph("Qty", rightb), Paragraph("Unit Price", rightb), Paragraph("Total (KD)", rightb)]]
     for n, li in enumerate(d["items"], 1):
-        name = li["item_name"] + (f"  {ar(li['item_name_ar'])}" if li["item_name_ar"] else "")
-        rows.append([Paragraph(str(n), normal), Paragraph(name, normal), Paragraph(li["packaging"] or "-", normal),
-                     Paragraph(li["unit"], normal), Paragraph(f"{li['quantity']:g}", right),
+        name = para(li["item_name"], width=66 * mm)
+        if li["item_name_ar"] and li["item_name_ar"].strip() != (li["item_name"] or "").strip():
+            name += "<br/>" + para(li["item_name_ar"], width=66 * mm)
+        rows.append([Paragraph(str(n), normal), Paragraph(name, normal), Paragraph(para(li["packaging"] or "-", width=26 * mm), normal),
+                     Paragraph(para(li["unit"]), normal), Paragraph(f"{li['quantity']:g}", right),
                      Paragraph(f"{li['unit_price']:.3f}", right), Paragraph(f"{li['total']:.3f}", right)])
     rows.append([Paragraph("", normal), Paragraph("TOTAL", bold), "", "", "", "", Paragraph(f"{d['total']:.3f}", rightb)])
     lt = Table(rows, colWidths=[8 * mm, 70 * mm, 30 * mm, 15 * mm, 15 * mm, 20 * mm, 22 * mm], repeatRows=1)
@@ -1151,7 +1154,7 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
     el.append(lt)
     el.append(Spacer(1, 4 * mm))
     if d["notes"]:
-        el.append(Paragraph(f"<b>Notes:</b> {d['notes']}", normal))
+        el.append(Paragraph(f"<b>Notes:</b> {para(d['notes'], width=170 * mm)}", normal))
         el.append(Spacer(1, 4 * mm))
     el.append(Paragraph("This purchase order is issued by the Purchase Office. Delivery location is for logistics only; "
                         "no cost is allocated to any branch.", small))

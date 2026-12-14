@@ -1260,6 +1260,7 @@ def request_form_pdf(req_id: int, db: Session = Depends(get_db), user: User = De
     small = ParagraphStyle("sm", fontName="DejaVuSans", fontSize=8, leading=10, textColor=colors.grey)
 
     buf = io.BytesIO()
+    from app.utils.pdf_text import para, shape
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
                             topMargin=15 * mm, bottomMargin=15 * mm)
     el = []
@@ -1272,16 +1273,16 @@ def request_form_pdf(req_id: int, db: Session = Depends(get_db), user: User = De
     id_label = "Civil ID" if r.group == "staff" else "License No"
     info = [
         [Paragraph("Request No", bold), Paragraph(d["request_no"], normal),
-         Paragraph("Status", bold), Paragraph(d["status_label"], normal)],
+         Paragraph("Status", bold), Paragraph(para(d["status_label"]), normal)],
         [Paragraph("Request Date", bold), Paragraph(d["requested_at"], normal),
          Paragraph("Urgency", bold), Paragraph(d["urgency"].title(), normal)],
-        [Paragraph("Prepared By", bold), Paragraph(d["requested_by_name"], normal),
+        [Paragraph("Prepared By", bold), Paragraph(para(d["requested_by_name"], width=58 * mm), normal),
          Paragraph("Request Type", bold), Paragraph(kind, normal)],
-        [Paragraph("Name", bold), Paragraph(f"{d['subject_name']} {ar(d['subject_name_ar'])}".strip(), normal),
+        [Paragraph("Name", bold), Paragraph("<br/>".join(x for x in (para(d['subject_name'], width=58 * mm), para(d['subject_name_ar'], width=58 * mm) if d['subject_name_ar'] and d['subject_name_ar'] != d['subject_name'] else "") if x), normal),
          Paragraph(id_label, bold), Paragraph(d["subject_id_no"], normal)],
-        [Paragraph("Branch", bold), Paragraph(d["branch_name"], normal),
-         Paragraph("Position / Authority", bold), Paragraph(d["subject_position"], normal)],
-        [Paragraph("Company / Employer", bold), Paragraph(d["subject_employer"], normal),
+        [Paragraph("Branch", bold), Paragraph(para(d["branch_name"], width=58 * mm), normal),
+         Paragraph("Position / Authority", bold), Paragraph(para(d["subject_position"], width=53 * mm), normal)],
+        [Paragraph("Company / Employer", bold), Paragraph(para(d["subject_employer"], width=58 * mm), normal),
          Paragraph("", bold), Paragraph("", normal)],
     ]
     it = Table(info, colWidths=[30 * mm, 60 * mm, 35 * mm, 55 * mm])
@@ -1293,12 +1294,14 @@ def request_form_pdf(req_id: int, db: Session = Depends(get_db), user: User = De
     el.append(Spacer(1, 5 * mm))
 
     el.append(Paragraph("Request Lines", bold))
+    cellp = ParagraphStyle("cellp", fontName="DejaVuSans", fontSize=7.5, leading=9.5)
     lines = [["#", "Type", "Description", "Old Expiry", "New Expiry", "Qty", "Fee", "Extra", "Total", "Actual"]]
     for i, ln in enumerate(d["lines"], 1):
         qty = ln.get("qty", 1) or 1
-        lines.append([str(i), f"{ln['type_name']}\n{ar(ln['type_name_ar'])}", ln["description"] or "",
+        lines.append([str(i), Paragraph(para(f"{ln['type_name']}\n{ln['type_name_ar']}", size=7.5, width=29 * mm), cellp),
+                      Paragraph(para(ln["description"] or "", size=7.5, width=33 * mm), cellp),
                       ln["current_expiry"], ln["new_expiry"], f"{qty:g}", _fmt_amt(ln["fee"]),
-                      _fmt_amt(ln["extra_charges"]) + (f"\n{ln['extra_desc']}" if ln["extra_desc"] else ""),
+                      _fmt_amt(ln["extra_charges"]) + (f"\n{shape(ln['extra_desc'])}" if ln["extra_desc"] else ""),
                       _fmt_amt(ln["line_total"]),
                       _fmt_amt(ln["actual_amount"]) if ln["actual_amount"] is not None else ""])
     lines.append(["", "", "", "", "", "", "", "Total", _fmt_amt(d["total"]),
@@ -1318,24 +1321,24 @@ def request_form_pdf(req_id: int, db: Session = Depends(get_db), user: User = De
     lt_prev = d.get("last_transaction")
     el.append(Paragraph("Last Transaction (duplicate check)", bold))
     if lt_prev:
-        prev_lines = ", ".join(f"{x['type_name']} → {x['new_expiry'] or '-'}" for x in lt_prev["lines"])
+        prev_lines = para(", ".join(f"{x['type_name']} → {x['new_expiry'] or '-'}" for x in lt_prev["lines"]))
         el.append(Paragraph(f"{lt_prev['request_no']} · paid {lt_prev['paid_date']} · KD {_fmt_amt(lt_prev['paid_amount'])} "
-                            f"by {lt_prev['paid_by_name']} · {prev_lines}", normal))
+                            f"by {para(lt_prev['paid_by_name'])} · {prev_lines}", normal))
     else:
         el.append(Paragraph("No previous paid transaction for this employee / license.", normal))
     el.append(Spacer(1, 5 * mm))
 
     if d["notes"]:
         el.append(Paragraph("Notes", bold))
-        el.append(Paragraph(d["notes"], normal))
+        el.append(Paragraph(para(d["notes"], width=170 * mm), normal))
         el.append(Spacer(1, 4 * mm))
 
     appr = [
         [Paragraph("Approval (Operations Manager)", bold), Paragraph("Payment (Personnel Petty Cash)", bold)],
-        [Paragraph(f"By: {d['approved_by_name'] or '____________________'}<br/>Date: {d['approved_at'] or '____________'}"
+        [Paragraph(f"By: {para(d['approved_by_name']) or '____________________'}<br/>Date: {d['approved_at'] or '____________'}"
                    f"<br/>Approved Amount: {_fmt_amt(d['approved_amount']) if d['approved_amount'] is not None else '__________'}"
-                   f"<br/>Comment: {d['approval_comment']}", normal),
-         Paragraph(f"Paid By: {d['paid_by_name'] or '____________________'}<br/>Date: {d['paid_date'] or '____________'}"
+                   f"<br/>Comment: {para(d['approval_comment'], width=80 * mm)}", normal),
+         Paragraph(f"Paid By: {para(d['paid_by_name']) or '____________________'}<br/>Date: {d['paid_date'] or '____________'}"
                    f"<br/>Paid Amount: {_fmt_amt(d['paid_amount']) if d['paid_amount'] is not None else '__________'}"
                    f"<br/>Receipt No: {d['receipt_no'] or '__________'}", normal)],
         [Paragraph("<br/><br/>Signature: ______________________", normal),

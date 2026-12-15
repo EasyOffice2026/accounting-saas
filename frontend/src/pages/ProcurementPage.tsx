@@ -223,7 +223,7 @@ export default function ProcurementPage({ embedded = false }: { embedded?: boole
     if (o.status === "received" && !o.invoice_id) a.push(<button key="i" onClick={() => setInvoiceOrder(o)} className={`${btn} bg-cyan-600 text-white`}>{t("po_record_invoice")}</button>);
     if (o.invoice_id && o.invoice_status !== "paid" && canPay)
       a.push(<button key="p" onClick={async () => { const d: Order = await apiGet(`/api/procurement/orders/${o.id}`); if (d.invoice) setPayInvoice(d.invoice); }} className={`${btn} bg-green-600 text-white`}>{t("po_pay")}</button>);
-    if (["pending", "approved", "ordered"].includes(o.status) && (canApprove || mine))
+    if (["pending", "approved", "ordered"].includes(o.status) && canApprove)
       a.push(<button key="c" onClick={() => cancelOrder(o)} className={`${btn} bg-gray-100 text-red-700`}>{t("po_cancel_order")}</button>);
     return a;
   };

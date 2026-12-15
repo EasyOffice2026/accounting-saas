@@ -409,9 +409,10 @@ export default function PurchasesPage() {
     apiDownload(`/api/export/purchases/${fmt}${listParams(branchFilter)}`, `purchases.${ext}`);
   };
 
+  const canSeeCentral = !(user?.read_only && user?.allowed_tabs && !user.allowed_tabs.includes("procurement"));
   const modeBar = (isManager || user?.role === "hr_officer") && (
     <div className="flex gap-1 mb-4 bg-emerald-50 border border-emerald-200 p-1 rounded-lg w-fit">
-      {(["branch", "central"] as const).map(m => (
+      {(["branch", "central"] as const).filter(m => m === "branch" || canSeeCentral).map(m => (
         <button key={m} onClick={() => setMode(m)}
           className={`px-4 py-2 rounded-md text-sm font-semibold transition ${mode === m ? "bg-emerald-600 text-white shadow" : "text-emerald-800 hover:bg-emerald-100"}`}>
           {t(m === "branch" ? "branch_purchases" : "central_purchases")}

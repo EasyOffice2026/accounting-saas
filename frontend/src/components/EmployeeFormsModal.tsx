@@ -7,7 +7,7 @@ interface Emp {
   id: number; name: string; name_ar?: string; staff_no?: string; civil_id?: string; branch_id: number;
   position?: string; join_date?: string; work_permit_salary?: number; actual_salary?: number;
 }
-interface Branch { id: number; name: string; name_ar?: string; }
+interface Branch { id: number; name: string; name_ar?: string; brand_id?: number | null; }
 
 const COMPANY_KEY = "hr_forms_company";
 const COMPANY_FIELDS = ["company", "cr_no", "company_address", "rep_name", "rep_title"] as const;
@@ -16,11 +16,16 @@ export default function EmployeeFormsModal({ employees, branches, onClose }: { e
   const { t } = useTranslation();
   const [kind, setKind] = useState<"contract" | "work-start">("contract");
   const [empId, setEmpId] = useState("");
-  const [f, setF] = useState<Record<string, string>>(() => {
-    let saved: Record<string, string> = {};
-    try { saved = JSON.parse(localStorage.getItem(COMPANY_KEY) || "{}"); } catch { /* ignore */ }
-    return { contract_date: new Date().toISOString().slice(0, 10), probation_days: "100", allowances: "", start_type: "first", ...saved };
-  });
+  const [f, setF] = useState<Record<string, string>>(() => ({
+    contract_date: new Date().toISOString().slice(0, 10), probation_days: "100", allowances: "", start_type: "first",
+  }));
+  const companyKey = (e?: Emp) => `${COMPANY_KEY}_${branches.find(b => b.id === e?.branch_id)?.brand_id ?? "none"}`;
+  const savedCompany = (e: Emp): Record<string, string> => {
+    try {
+      const v = JSON.parse(localStorage.getItem(companyKey(e)) || "{}");
+      return Object.fromEntries(COMPANY_FIELDS.map(k => [k, typeof v[k] === "string" ? v[k] : ""]));
+    } catch { return Object.fromEntries(COMPANY_FIELDS.map(k => [k, ""])); }
+  };
   const set = (k: string, v: string) => setF(p => ({ ...p, [k]: v }));
 
   const pick = (id: string) => {
@@ -30,11 +35,13 @@ export default function EmployeeFormsModal({ employees, branches, onClose }: { e
     const br = branches.find(b => b.id === e.branch_id);
     setF(p => ({
       ...p,
+      ...savedCompany(e),
+      nationality: "", qualification: "", address: "", allowances: "",
       position: e.position || "",
       workplace: br ? (br.name_ar || br.name) : "",
       start_date: e.join_date || "",
       basic: String(e.work_permit_salary || e.actual_salary || ""),
-      salary: String(e.actual_salary || e.work_permit_salary || ""),
+      salary: e.actual_salary ? String(e.actual_salary) : "",
     }));
   };
 
@@ -47,7 +54,7 @@ export default function EmployeeFormsModal({ employees, branches, onClose }: { e
     const q = new URLSearchParams();
     keys.forEach(k => { const v = (f[k] ?? "").trim(); if (v !== "" || ["position", "workplace", "start_date"].includes(k)) q.set(k, v); });
     if (kind === "work-start" && f.workplace !== undefined) q.set("branch_name", f.workplace);
-    if (kind === "contract") localStorage.setItem(COMPANY_KEY, JSON.stringify(Object.fromEntries(COMPANY_FIELDS.map(k => [k, f[k] || ""]))));
+    if (kind === "contract") localStorage.setItem(companyKey(e), JSON.stringify(Object.fromEntries(COMPANY_FIELDS.map(k => [k, f[k] || ""]))));
     const label = kind === "contract" ? "عقد عمل" : "مباشرة عمل";
     apiDownload(`/api/hr/employees/${e.id}/forms/${kind}?${q}`, `${label} - ${e.staff_no || e.id}.pdf`);
   };

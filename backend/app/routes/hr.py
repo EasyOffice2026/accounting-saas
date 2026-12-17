@@ -296,7 +296,7 @@ def employee_contract_pdf(employee_id: int, contract_date: Optional[str] = None,
     from app.utils.hr_forms import contract_pdf
     emp, branch, brand = _form_employee(db, user, employee_id)
     if basic is None:
-        basic = emp.work_permit_salary or (emp.actual_salary if user.role in PAYROLL_ROLES else 0) or 0
+        basic = (emp.work_permit_salary or emp.actual_salary or 0) if user.role in PAYROLL_ROLES else 0
     default_company = "شركة واحد مدورة" if brand is None or "mudaw" in (brand.name_en or "").lower() \
         else (brand.name_ar or brand.name_en)
     data = contract_pdf({

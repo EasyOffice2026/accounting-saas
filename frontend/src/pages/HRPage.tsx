@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { apiGet, apiPost, apiFetch, apiDownload } from "../contexts/api";
 import OvertimeTab from "../components/OvertimeTab";
 import EmployeeSelect from "../components/EmployeeSelect";
+import EmployeeFormsModal from "../components/EmployeeFormsModal";
 import ChannelSelect, { useChannels, needsChannel, CHANNEL_START_DATE } from "../components/ChannelSelect";
 
 interface Branch { id: number; name: string; name_ar?: string; }
@@ -78,6 +79,7 @@ export default function HRPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [showHrForms, setShowHrForms] = useState(false);
   const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
 
   // Salary state
@@ -878,6 +880,12 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
             className="px-3 py-1.5 bg-red-600 text-white rounded text-xs hover:bg-red-700">
             {t("export_pdf")}
           </button>
+          {tab === "employees" && !isBranchStaff && (
+            <button onClick={() => setShowHrForms(true)}
+              className="px-3 py-1.5 bg-indigo-600 text-white rounded text-xs hover:bg-indigo-700">
+              {t("hr_forms")}
+            </button>
+          )}
           {!readOnly && tab === "employees" && !isPersonnel && !isBranchStaff && (
             <button onClick={() => { setShowForm(!showForm); setEditingEmp(null); }}
               className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition text-sm">
@@ -907,6 +915,8 @@ ${slip.advance > 0 ? `<div class="row"><span>Advance / سلفة</span><span clas
           {t("show_left_staff")}
         </label>
       )}
+
+      {showHrForms && <EmployeeFormsModal employees={employees} branches={branches} onClose={() => setShowHrForms(false)} />}
 
       {/* Tabs */}
       <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-lg w-fit flex-wrap">

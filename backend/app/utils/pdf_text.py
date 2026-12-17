@@ -2,11 +2,14 @@
 import re
 from xml.sax.saxutils import escape
 
-import arabic_reshaper
+from arabic_reshaper import ArabicReshaper
 from bidi.algorithm import get_display
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
+
+# DejaVu Sans has no glyph for the single-character "الله" ligature (U+FDF2); keep the letters.
+reshape = ArabicReshaper(configuration={"ARABIC LIGATURE ALLAH": False}).reshape
 
 _ARABIC = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
 
@@ -26,7 +29,7 @@ def shape(text) -> str:
     s = "" if text is None else str(text)
     if not has_arabic(s):
         return s
-    return "\n".join(get_display(arabic_reshaper.reshape(line)) for line in s.split("\n"))
+    return "\n".join(get_display(reshape(line)) for line in s.split("\n"))
 
 
 def para(text, font: str = "DejaVuSans", size: float = 9, width: float = 0) -> str:

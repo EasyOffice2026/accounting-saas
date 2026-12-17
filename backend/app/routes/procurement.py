@@ -1080,7 +1080,7 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     import io
-    import arabic_reshaper
+    from app.utils.pdf_text import reshape as reshape_ar
     from bidi.algorithm import get_display
 
     from app.utils.pdf_text import para
@@ -1098,7 +1098,7 @@ def order_pdf(order_id: int, db: Session = Depends(get_db), user: User = Depends
         pdfmetrics.registerFont(TTFont("DejaVuSans-Bold", dvsb))
 
     def ar(text: str) -> str:
-        return get_display(arabic_reshaper.reshape(text)) if text else ""
+        return get_display(reshape_ar(text)) if text else ""
 
     normal = ParagraphStyle("n", fontName="DejaVuSans", fontSize=9, leading=12)
     bold = ParagraphStyle("b", fontName="DejaVuSans-Bold", fontSize=9, leading=12)

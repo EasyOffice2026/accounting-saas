@@ -4,7 +4,7 @@ import os
 from datetime import date
 from typing import Optional
 
-import arabic_reshaper
+from app.utils.pdf_text import reshape as reshape_ar
 from bidi.algorithm import get_display
 from openpyxl import Workbook
 from openpyxl.drawing.image import Image as XLImage
@@ -205,7 +205,7 @@ def render_pdf(data: dict, lang: str) -> bytes:
 
     def tx(s: str) -> str:
         s = str(s or "")
-        return get_display(arabic_reshaper.reshape(s)) if s else ""
+        return get_display(reshape_ar(s)) if s else ""
 
     start = 2 if rtl else 0
     end = 0 if rtl else 2

@@ -131,7 +131,7 @@ def _pdf_response(header: List[str], data: List[list], filename: str, title: str
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
 
-    import arabic_reshaper
+    from app.utils.pdf_text import reshape as reshape_ar
     from bidi.algorithm import get_display
 
     _dvs = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -606,7 +606,7 @@ def export_salary_slips_pdf(
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    import arabic_reshaper
+    from app.utils.pdf_text import reshape as reshape_ar
     from bidi.algorithm import get_display
 
     # Register DejaVuSans – supports Arabic glyphs
@@ -621,7 +621,7 @@ def export_salary_slips_pdf(
         """Reshape and reorder Arabic text for PDF rendering."""
         if not text:
             return text
-        reshaped = arabic_reshaper.reshape(text)
+        reshaped = reshape_ar(text)
         return get_display(reshaped)
 
     is_ar = (lang or "en") == "ar"
@@ -905,14 +905,14 @@ def export_purchase_order_pdf(order_id: int, db: Session = Depends(get_db),
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     import os
-    import arabic_reshaper
+    from app.utils.pdf_text import reshape as reshape_ar
     from bidi.algorithm import get_display
 
     def _ar(text: str) -> str:
         """Reshape and reorder Arabic text for PDF rendering."""
         if not text:
             return ""
-        reshaped = arabic_reshaper.reshape(text)
+        reshaped = reshape_ar(text)
         return get_display(reshaped)
 
     def _has_arabic(text: str) -> bool:
@@ -1141,14 +1141,14 @@ def export_expense_pdf(expense_id: int, db: Session = Depends(get_db),
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     import os
-    import arabic_reshaper
+    from app.utils.pdf_text import reshape as reshape_ar
     from bidi.algorithm import get_display
     from app.models.expense import ExpenseCategory
 
     def _ar(text: str) -> str:
         if not text:
             return ""
-        return get_display(arabic_reshaper.reshape(text))
+        return get_display(reshape_ar(text))
 
     exp = db.query(Expense).filter(Expense.id == expense_id).first()
     if not exp:

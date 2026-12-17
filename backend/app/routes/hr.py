@@ -247,6 +247,91 @@ def list_employees(branch_id: Optional[int] = None, brand_id: Optional[int] = No
     return result
 
 
+def _form_employee(db: Session, user: User, employee_id: int):
+    emp = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    branch = db.query(Branch).filter(Branch.id == emp.branch_id).first()
+    staff_bid = _staff_branch_id(user)
+    allowed = user.get_allowed_brands()
+    if (staff_bid is not None and emp.branch_id != staff_bid) or \
+            (allowed and branch is not None and branch.brand_id is not None and branch.brand_id not in allowed):
+        raise HTTPException(403, "Not authorized")
+    brand = db.query(Brand).filter(Brand.id == branch.brand_id).first() if branch and branch.brand_id else None
+    return emp, branch, brand
+
+
+def _form_logo(brand: Optional[Brand]) -> Optional[str]:
+    from app.utils.supplier_statement import logo_file
+    from app.utils.hr_forms import DEFAULT_LOGO
+    logo = logo_file(brand)
+    if logo:
+        return logo
+    return DEFAULT_LOGO if brand is None or "mudaw" in (brand.name_en or "").lower() else None
+
+
+def _form_date(s: Optional[str]) -> Optional[date]:
+    try:
+        return date.fromisoformat(s) if s else None
+    except ValueError:
+        raise HTTPException(400, f"Invalid date: {s}")
+
+
+def _pdf_response(data: bytes, filename: str):
+    from fastapi.responses import Response
+    from urllib.parse import quote
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
+
+
+@router.get("/employees/{employee_id}/forms/contract")
+def employee_contract_pdf(employee_id: int, contract_date: Optional[str] = None, company: str = "",
+                          cr_no: str = "", company_address: str = "", rep_name: str = "", rep_title: str = "",
+                          nationality: str = "", qualification: str = "", address: str = "",
+                          position: Optional[str] = None, workplace: Optional[str] = None,
+                          start_date: Optional[str] = None, probation_days: str = "",
+                          basic: Optional[float] = None, allowances: float = 0,
+                          db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Arabic Work Contract (عقد عمل) PDF filled from the employee record; query params override or add details."""
+    from app.utils.hr_forms import contract_pdf
+    emp, branch, brand = _form_employee(db, user, employee_id)
+    if basic is None:
+        basic = emp.work_permit_salary or (emp.actual_salary if user.role in PAYROLL_ROLES else 0) or 0
+    default_company = "شركة واحد مدورة" if brand is None or "mudaw" in (brand.name_en or "").lower() \
+        else (brand.name_ar or brand.name_en)
+    data = contract_pdf({
+        "contract_date": _form_date(contract_date) or date.today(), "company": company.strip() or default_company,
+        "cr_no": cr_no, "company_address": company_address, "rep_name": rep_name, "rep_title": rep_title,
+        "name": emp.name_ar or emp.name, "nationality": nationality, "civil_id": emp.civil_id,
+        "qualification": qualification, "address": address,
+        "position": emp.position if position is None else position,
+        "workplace": (branch.name_ar or branch.name if branch else "") if workplace is None else workplace,
+        "start_date": _form_date(start_date) if start_date is not None else emp.join_date,
+        "probation_days": probation_days, "basic": basic, "allowances": allowances,
+    }, _form_logo(brand))
+    return _pdf_response(data, f"عقد عمل - {emp.staff_no or emp.id}.pdf")
+
+
+@router.get("/employees/{employee_id}/forms/work-start")
+def employee_work_start_pdf(employee_id: int, start_date: Optional[str] = None, nationality: str = "",
+                            salary: Optional[float] = None, position: Optional[str] = None,
+                            branch_name: Optional[str] = None, start_type: str = "first",
+                            db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Arabic Work Start (مباشرة عمل) PDF filled from the employee record."""
+    from app.utils.hr_forms import work_start_pdf
+    emp, branch, brand = _form_employee(db, user, employee_id)
+    if salary is None:
+        salary = (emp.actual_salary or emp.work_permit_salary) if user.role in PAYROLL_ROLES else 0
+    data = work_start_pdf({
+        "branch": (branch.name_ar or branch.name if branch else "") if branch_name is None else branch_name,
+        "position": emp.position if position is None else position, "name": emp.name_ar or emp.name,
+        "salary": salary, "nationality": nationality,
+        "start_date": _form_date(start_date) if start_date is not None else emp.join_date,
+        "start_type": start_type,
+    }, _form_logo(brand))
+    return _pdf_response(data, f"مباشرة عمل - {emp.staff_no or emp.id}.pdf")
+
+
 @router.get("/employers")
 def list_employers(db: Session = Depends(get_db), _=Depends(get_current_user)):
     """Return managed employer list (no duplicates)."""

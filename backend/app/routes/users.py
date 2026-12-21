@@ -43,6 +43,8 @@ def list_users(db: Session = Depends(get_db), user: User = Depends(get_current_u
             "id": u.id,
             "username": u.username,
             "full_name": u.full_name,
+            "email": u.email,
+            "whatsapp_phone": u.whatsapp_phone,
             "role": u.role,
             "branch_id": u.branch_id,
             "is_active": u.is_active,
@@ -58,11 +60,18 @@ def list_users(db: Session = Depends(get_db), user: User = Depends(get_current_u
     ]
 
 
+def _phone(value: str | None) -> str | None:
+    digits = "".join(ch for ch in (value or "") if ch.isdigit())
+    return digits or None
+
+
 @router.post("/")
 def create_user(
     username: str = Form(...),
     password: str = Form(...),
     full_name: str = Form(...),
+    email: str = Form(""),
+    whatsapp_phone: str = Form(""),
     role: str = Form("staff"),
     branch_id: Optional[int] = Form(None),
     allowed_brands: Optional[str] = Form(None),
@@ -83,6 +92,8 @@ def create_user(
         username=username,
         password_hash=hash_password(password),
         full_name=full_name,
+        email=email.strip().lower() or None,
+        whatsapp_phone=_phone(whatsapp_phone),
         role=role,
         branch_id=branch_id if role == "staff" else None,
         is_active=True,
@@ -105,6 +116,8 @@ def update_user(
     username: str = Form(None),
     password: str = Form(None),
     full_name: str = Form(None),
+    email: str = Form(None),
+    whatsapp_phone: str = Form(None),
     role: str = Form(None),
     branch_id: Optional[str] = Form(None),
     allowed_brands: Optional[str] = Form(None),
@@ -131,6 +144,10 @@ def update_user(
         target.password_hash = hash_password(password)
     if full_name:
         target.full_name = full_name
+    if email is not None:
+        target.email = email.strip().lower() or None
+    if whatsapp_phone is not None:
+        target.whatsapp_phone = _phone(whatsapp_phone)
     if role:
         target.role = role
         if role != "staff":

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiFetch } from "../contexts/api";
 import BrandManagementPage from "./BrandManagementPage";
+import PosSettingsPanel from "../components/PosSettingsPanel";
+import PosStockLinksPanel from "../components/PosStockLinksPanel";
 import { useAuth } from "../contexts/AuthContext";
 
 interface SmtpConfig {
@@ -73,6 +75,8 @@ interface UserItem {
   id: number;
   username: string;
   full_name: string;
+  email?: string | null;
+  whatsapp_phone?: string | null;
   role: string;
   branch_id: number | null;
   is_active: boolean;
@@ -85,12 +89,16 @@ interface UserItem {
   hr_approver?: boolean;
 }
 
+const UNIT_TYPES = ["sales", "administration", "accounts_office", "purchase_office", "hr_office", "personnel_office", "central_store", "central_kitchen"];
+const LAYER_STARTS: Record<string, string> = { sales: "layer_sales", administration: "layer_administrative" };
+
 interface BranchItem {
   id: number;
   name: string;
   name_ar: string;
   brand_id: number | null;
   is_central_kitchen: boolean;
+  unit_type: string;
   whatsapp_number: string;
   whatsapp_group: string;
   is_active: boolean;
@@ -172,6 +180,8 @@ export default function SettingsPage() {
   const [uUsername, setUUsername] = useState("");
   const [uPassword, setUPassword] = useState("");
   const [uFullName, setUFullName] = useState("");
+  const [uEmail, setUEmail] = useState("");
+  const [uWhatsapp, setUWhatsapp] = useState("");
   const [uRole, setURole] = useState("staff");
   const [uBranchId, setUBranchId] = useState<string>("");
   const [uAllowedBrands, setUAllowedBrands] = useState<number[]>([]);
@@ -190,7 +200,7 @@ export default function SettingsPage() {
   const [brName, setBrName] = useState("");
   const [brNameAr, setBrNameAr] = useState("");
   const [brBrandId, setBrBrandId] = useState<string>("");
-  const [brIsCK, setBrIsCK] = useState(false);
+  const [brUnitType, setBrUnitType] = useState("sales");
   const [brWhatsApp, setBrWhatsApp] = useState("");
   const [brWhatsAppGroup, setBrWhatsAppGroup] = useState("");
   const [brMsg, setBrMsg] = useState("");
@@ -316,6 +326,8 @@ export default function SettingsPage() {
     setUUsername("");
     setUPassword("");
     setUFullName("");
+    setUEmail("");
+    setUWhatsapp("");
     setURole("staff");
     setUBranchId("");
     setUAllowedBrands([]);
@@ -332,6 +344,8 @@ export default function SettingsPage() {
     setEditingUser(u);
     setUUsername(u.username);
     setUFullName(u.full_name);
+    setUEmail(u.email || "");
+    setUWhatsapp(u.whatsapp_phone || "");
     setURole(u.role);
     setUBranchId(u.branch_id ? String(u.branch_id) : "");
     setUAllowedBrands(u.allowed_brands || []);
@@ -349,6 +363,8 @@ export default function SettingsPage() {
     const fd = new URLSearchParams();
     fd.append("username", uUsername);
     fd.append("full_name", uFullName);
+    fd.append("email", uEmail);
+    fd.append("whatsapp_phone", uWhatsapp);
     fd.append("role", uRole);
     if (uPassword) fd.append("password", uPassword);
     fd.append("branch_id", uRole === "staff" ? (uBranchId || "") : "");
@@ -406,7 +422,7 @@ export default function SettingsPage() {
   };
 
   const resetBranchForm = () => {
-    setBrName(""); setBrNameAr(""); setBrBrandId(""); setBrIsCK(false); setBrWhatsApp(""); setBrWhatsAppGroup("");
+    setBrName(""); setBrNameAr(""); setBrBrandId(""); setBrUnitType("sales"); setBrWhatsApp(""); setBrWhatsAppGroup("");
     setEditingBranch(null); setShowBranchForm(false);
   };
 
@@ -415,7 +431,7 @@ export default function SettingsPage() {
     setBrName(b.name);
     setBrNameAr(b.name_ar);
     setBrBrandId(b.brand_id ? String(b.brand_id) : "");
-    setBrIsCK(b.is_central_kitchen);
+    setBrUnitType(b.unit_type || "sales");
     setBrWhatsApp(b.whatsapp_number || "");
     setBrWhatsAppGroup(b.whatsapp_group || "");
     setShowBranchForm(true);
@@ -426,7 +442,7 @@ export default function SettingsPage() {
     const fd = new URLSearchParams();
     fd.append("name", brName);
     fd.append("name_ar", brNameAr);
-    fd.append("is_central_kitchen", String(brIsCK));
+    fd.append("unit_type", brUnitType);
     if (brBrandId) fd.append("brand_id", brBrandId);
     fd.append("whatsapp_number", brWhatsApp);
     fd.append("whatsapp_group", brWhatsAppGroup);
@@ -594,11 +610,12 @@ export default function SettingsPage() {
                     ))}
                   </select>
                 </div>
-                <div className="flex items-center pt-6">
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={brIsCK} onChange={e => setBrIsCK(e.target.checked)} />
-                    {t("central_kitchen")}
-                  </label>
+                <div>
+                  <label className="block text-sm font-medium mb-1">{t("unit_type")}</label>
+                  <select value={brUnitType} onChange={e => setBrUnitType(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-lg text-sm">
+                    {UNIT_TYPES.map(u => <option key={u} value={u}>{t(`unit_${u}`)}</option>)}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("whatsapp_number")}</label>
@@ -632,21 +649,32 @@ export default function SettingsPage() {
                   <th className="px-3 py-2 text-left">{t("branch_name_en")}</th>
                   <th className="px-3 py-2 text-left">{t("branch_name_ar")}</th>
                   <th className="px-3 py-2 text-left">{t("brand")}</th>
-                  <th className="px-3 py-2 text-left">{t("central_kitchen")}</th>
+                  <th className="px-3 py-2 text-left">{t("unit_type")}</th>
                   <th className="px-3 py-2 text-left">{t("whatsapp")}</th>
                   <th className="px-3 py-2 text-left">{t("whatsapp_group_id")}</th>
                   <th className="px-3 py-2 text-left">{t("actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {branchesList.map(b => (
+                {UNIT_TYPES.flatMap(u => {
+                  const rows = branchesList.filter(b => (b.unit_type || "sales") === u);
+                  const layerRow = LAYER_STARTS[u] ? [
+                    <tr key={`l-${u}`} className="border-t bg-gray-200">
+                      <td colSpan={7} className="px-3 py-2 text-sm font-bold text-gray-800">{t(LAYER_STARTS[u])}</td>
+                    </tr>,
+                  ] : [];
+                  return [...layerRow, ...(rows.length ? [
+                    <tr key={`h-${u}`} className="border-t bg-gray-50">
+                      <td colSpan={7} className="px-3 py-1.5 text-xs font-semibold text-gray-600">
+                        {t(`unit_${u}`)} ({rows.length})
+                      </td>
+                    </tr>,
+                    ...rows.map(b => (
                   <tr key={b.id} className="border-t">
                     <td className="px-3 py-2 font-medium">{b.name}</td>
                     <td className="px-3 py-2" dir="rtl">{b.name_ar || "—"}</td>
                     <td className="px-3 py-2">{getBrandName(b.brand_id)}</td>
-                    <td className="px-3 py-2">
-                      {b.is_central_kitchen ? <span className="text-green-600 text-xs font-medium">✓</span> : "—"}
-                    </td>
+                    <td className="px-3 py-2 text-xs">{t(`unit_${b.unit_type || "sales"}`)}</td>
                     <td className="px-3 py-2 text-xs text-gray-500">{b.whatsapp_number || "—"}</td>
                     <td className="px-3 py-2 text-xs text-gray-500">{b.whatsapp_group ? "✓" : "—"}</td>
                     <td className="px-3 py-2">
@@ -656,7 +684,9 @@ export default function SettingsPage() {
                         className="text-red-600 hover:underline text-xs">{t("delete")}</button>
                     </td>
                   </tr>
-                ))}
+                    )),
+                  ] : [])];
+                })}
               </tbody>
             </table>
           </div>
@@ -703,6 +733,17 @@ export default function SettingsPage() {
                 <label className="block text-sm font-medium mb-1">{t("full_name")}</label>
                 <input value={uFullName} onChange={e => setUFullName(e.target.value)} required
                   className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Full Name" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">{t("email")}</label>
+                <input type="email" value={uEmail} onChange={e => setUEmail(e.target.value)} dir="ltr"
+                  className="w-full px-3 py-2 border rounded-lg text-sm" placeholder={t("pos_email_hint")} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">{t("whatsapp_assistant_phone")}</label>
+                <input type="tel" value={uWhatsapp} onChange={e => setUWhatsapp(e.target.value)} dir="ltr"
+                  className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="965XXXXXXXX" />
+                <p className="text-xs text-gray-500 mt-1">{t("whatsapp_assistant_hint")}</p>
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">{t("role")}</label>
@@ -1297,8 +1338,11 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Foodics Integration */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border max-w-4xl mb-6">
+      {["owner", "manager", "accountant"].includes(currentUser?.role || "") && <PosSettingsPanel branches={branchesList.filter(b => ["sales", "central_store", "central_kitchen"].includes(b.unit_type))} />}
+      {["owner", "manager", "accountant"].includes(currentUser?.role || "") && <PosStockLinksPanel />}
+
+      {/* Foodics Integration: replaced by the POS in this environment */}
+      {import.meta.env.VITE_SHOW_FOODICS === "1" && <div className="bg-white p-6 rounded-xl shadow-sm border max-w-4xl mb-6">
         <h3 className="text-lg font-semibold mb-1">{t("foodics_integration")}</h3>
         <p className="text-sm text-gray-500 mb-4">{t("foodics_integration_desc")}</p>
 
@@ -1549,7 +1593,7 @@ export default function SettingsPage() {
             <li>{t("foodics_step5")}</li>
           </ol>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

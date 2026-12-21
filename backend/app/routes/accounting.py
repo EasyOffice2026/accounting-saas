@@ -2,7 +2,7 @@ from urllib.parse import quote
 """Accounting (general ledger). Only logins allowed in acc_settings (finance.manager during testing) can call these."""
 import io
 import json
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Form
@@ -13,13 +13,15 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.accounting import AccAccount, AccMapping, AccJournal, AccJournalLine
 from app.models.branch import Branch
+from app.utils import units
 from app.models.channel import PaymentChannel
 from app.models.expense import Expense, ExpenseCategory
 from app.models.hr import Brand, Employee
 from app.models.purchase import PurchaseCategory, Supplier
-from app.models.sale import Sale
+from app.models.sale import (Sale, SALE_METHODS, has_count as sale_has_count, revenue as sale_revenue,
+                             revenue_total as sale_revenue_total)
 from app.models.user import User
-from app.utils.ledger import (EXPENSE_CATEGORY_DEFAULTS, PURCHASE_CATEGORY_DEFAULTS, SETTING_DEFAULTS, Ledger, ensure_chart,
+from app.utils.ledger import (AUTO_KINDS, auto_kind, EXPENSE_CATEGORY_DEFAULTS, PURCHASE_CATEGORY_DEFAULTS, SETTING_DEFAULTS, Ledger, ensure_chart,
                               post_journal, reverse_journal, sync_ledger, _r, EPS)
 from app.utils.ledger_access import get_accounting_user, get_settings
 
@@ -47,7 +49,7 @@ def _acc_json(a: AccAccount) -> dict:
 
 
 def _sums(db: Session, brand_id: int, date_from: Optional[date] = None, date_to: Optional[date] = None,
-          branch_id: Optional[int] = None, before: bool = False) -> dict[int, tuple[float, float]]:
+          branch_id=None, before: bool = False) -> dict[int, tuple[float, float]]:
     q = db.query(AccJournalLine.account_id, func.coalesce(func.sum(AccJournalLine.debit), 0),
                  func.coalesce(func.sum(AccJournalLine.credit), 0)).join(AccJournal, AccJournal.id == AccJournalLine.journal_id)\
         .filter(AccJournal.brand_id == brand_id)
@@ -58,9 +60,32 @@ def _sums(db: Session, brand_id: int, date_from: Optional[date] = None, date_to:
             q = q.filter(AccJournal.date >= date_from)
         if date_to:
             q = q.filter(AccJournal.date <= date_to)
-    if branch_id:
+    if isinstance(branch_id, (list, tuple)):
+        q = q.filter(AccJournalLine.branch_id.in_(branch_id))
+    elif branch_id:
         q = q.filter(AccJournalLine.branch_id == branch_id)
     return {a: (float(d), float(c)) for a, d, c in q.group_by(AccJournalLine.account_id).all()}
+
+
+def _units(db: Session, brand_id: int, branch_id: Optional[int], layer: Optional[str]):
+    """One unit, or every unit of a layer (sales units / administrative units) of the brand."""
+    if branch_id or layer not in units.LAYERS:
+        return branch_id
+    return [b.id for b in db.query(Branch).filter(Branch.brand_id == brand_id,
+                                                   Branch.unit_type.in_(units.types_in(layer))).all()]
+
+
+def _shown(a: AccAccount, by_code: dict, detail: bool) -> AccAccount:
+    """Without detail, per-unit and per-method sub-accounts are shown in their account (expense heads stay)."""
+    while not detail and auto_kind(a) in ("unit", "sales") and a.parent_code in by_code:
+        a = by_code[a.parent_code]
+    return a
+
+
+def _chart_base(a: AccAccount, by_code: dict) -> AccAccount:
+    while auto_kind(a) in AUTO_KINDS and a.parent_code in by_code:
+        a = by_code[a.parent_code]
+    return a
 
 
 def _accounts(db: Session, brand_id: int) -> list[AccAccount]:
@@ -84,7 +109,7 @@ def overview(db: Session = Depends(get_db), user: User = Depends(get_accounting_
         "last_sync_at": s.last_sync_at.isoformat() + "Z" if s.last_sync_at else None,
         "last_sync_result": json.loads(s.last_sync_result) if s.last_sync_result else None,
         "brands": [{"id": b.id, "name_en": b.name_en, "name_ar": b.name_ar, "journals": counts.get(b.id, 0)} for b in brands],
-        "branches": [{"id": b.id, "name": b.name, "name_ar": b.name_ar, "brand_id": b.brand_id} for b in db.query(Branch).order_by(Branch.id)],
+        "branches": [{"id": b.id, "name": b.name, "name_ar": b.name_ar, "brand_id": b.brand_id, "unit_type": b.unit_type} for b in db.query(Branch).order_by(Branch.id)],
     }
 
 
@@ -303,10 +328,22 @@ def reverse(journal_id: int, reason: str = Form(""), reverse_date: str = Form(""
 
 # ---------- reports ----------
 
-def trial_balance_data(db: Session, brand_id: int, date_from: Optional[date], date_to: Optional[date], branch_id: Optional[int]):
+def trial_balance_data(db: Session, brand_id: int, date_from: Optional[date], date_to: Optional[date], branch_id: Optional[int],
+                       detail: bool = True):
     accs = _accounts(db, brand_id)
+    by_code = {a.code: a for a in accs}
     opening = _sums(db, brand_id, date_from, branch_id=branch_id, before=True) if date_from else {}
     period = _sums(db, brand_id, date_from, date_to, branch_id)
+    if not detail:
+        for sums in (opening, period):
+            rolled: dict[int, tuple[float, float]] = {}
+            for a in accs:
+                if a.id in sums:
+                    k = _shown(a, by_code, False).id
+                    d0, c0 = rolled.get(k, (0.0, 0.0))
+                    rolled[k] = (d0 + sums[a.id][0], c0 + sums[a.id][1])
+            sums.clear()
+            sums.update(rolled)
     rows, tot = [], {"opening_dr": 0.0, "opening_cr": 0.0, "debit": 0.0, "credit": 0.0, "closing_dr": 0.0, "closing_cr": 0.0}
     for a in accs:
         od, oc = opening.get(a.id, (0.0, 0.0))
@@ -325,10 +362,21 @@ def trial_balance_data(db: Session, brand_id: int, date_from: Optional[date], da
             "balanced": abs(tot["closing_dr"] - tot["closing_cr"]) < 0.01}
 
 
+@router.get("/stock-report")
+def stock_report(brand_id: int, date_from: str, date_to: Optional[str] = None,
+                 db: Session = Depends(get_db), _: User = Depends(get_accounting_user)):
+    from app.utils import pos_stock, pos_sync
+    s = pos_sync.get_settings(db)
+    client = pos_sync.client_for(s) if pos_sync.is_configured(s) else None
+    d_from = _d(date_from)
+    return pos_stock.stock_report(db, brand_id, d_from, _d(date_to) if date_to else d_from, client)
+
+
 @router.get("/trial-balance")
 def trial_balance(brand_id: int, date_from: Optional[str] = None, date_to: Optional[str] = None, branch_id: Optional[int] = None,
+                  layer: Optional[str] = None, detail: bool = False,
                   db: Session = Depends(get_db), user: User = Depends(get_accounting_user)):
-    return trial_balance_data(db, brand_id, _d(date_from), _d(date_to), branch_id)
+    return trial_balance_data(db, brand_id, _d(date_from), _d(date_to), _units(db, brand_id, branch_id, layer), detail)
 
 
 def ledger_data(db: Session, account_id: int, date_from: Optional[date], date_to: Optional[date], branch_id: Optional[int]):
@@ -336,8 +384,18 @@ def ledger_data(db: Session, account_id: int, date_from: Optional[date], date_to
     if not a:
         raise HTTPException(404, "Account not found")
     sign = 1 if a.type in DEBIT_NATURE else -1
+    # A header account's ledger covers all of its sub-accounts (e.g. Sales - Al Jahra: every payment method).
+    accs = {x.id: x for x in _accounts(db, a.brand_id)}
+    kids: dict[str, list[AccAccount]] = {}
+    for x in accs.values():
+        kids.setdefault(x.parent_code, []).append(x)
+    ids, todo = [a.id], [a.code]
+    while todo:
+        for x in kids.get(todo.pop(), []):
+            ids.append(x.id)
+            todo.append(x.code)
     base = db.query(AccJournalLine, AccJournal).join(AccJournal, AccJournal.id == AccJournalLine.journal_id)\
-        .filter(AccJournalLine.account_id == account_id)
+        .filter(AccJournalLine.account_id.in_(ids))
     if branch_id:
         base = base.filter(AccJournalLine.branch_id == branch_id)
     opening = 0.0
@@ -352,7 +410,8 @@ def ledger_data(db: Session, account_id: int, date_from: Optional[date], date_to
     for l, j in base.order_by(AccJournal.date, AccJournal.number, AccJournalLine.id).all():
         bal += sign * ((l.debit or 0) - (l.credit or 0))
         rows.append({"journal_id": j.id, "number": j.number, "date": str(j.date), "description": j.description, "source": j.source,
-                     "branch_id": l.branch_id, "memo": l.memo, "debit": l.debit, "credit": l.credit, "balance": _r(bal)})
+                     "branch_id": l.branch_id, "memo": l.memo, "debit": l.debit, "credit": l.credit, "balance": _r(bal),
+                     "code": accs[l.account_id].code, "name": accs[l.account_id].name, "name_ar": accs[l.account_id].name_ar})
     return {"account": _acc_json(a), "opening": _r(opening), "closing": _r(bal), "rows": rows,
             "debit": _r(sum(r["debit"] or 0 for r in rows)), "credit": _r(sum(r["credit"] or 0 for r in rows))}
 
@@ -493,33 +552,44 @@ def party_ledger(brand_id: int, party: str, date_from: Optional[str] = None, dat
     return party_ledger_data(db, brand_id, party, _d(date_from), _d(date_to))
 
 
-def _sections(accs: list[AccAccount], sums: dict, types: tuple) -> list[dict]:
+def _sections(accs: list[AccAccount], sums: dict, types: tuple, detail: bool = False) -> list[dict]:
     headers = {a.code: a for a in accs if a.is_header}
+    by_code = {a.code: a for a in accs}
     groups: dict[str, dict] = {}
+    shown: dict[str, dict] = {}
     for a in accs:
-        if a.is_header or a.type not in types:
+        if a.type not in types:
             continue
         d, c = sums.get(a.id, (0.0, 0.0))
         amt = (d - c) if a.type in DEBIT_NATURE else (c - d)
         if abs(amt) < EPS:
             continue
-        parent = a.parent_code or a.code
+        base = _chart_base(a, by_code)
+        parent = base.parent_code or base.code
+        a = _shown(a, by_code, detail)
         while parent in headers and headers[parent].parent_code and headers[parent].parent_code in headers \
                 and headers[headers[parent].parent_code].parent_code:
             parent = headers[parent].parent_code
         h = headers.get(parent)
         g = groups.setdefault(parent, {"code": parent, "name": h.name if h else parent, "name_ar": h.name_ar if h else parent,
                                        "type": a.type, "accounts": [], "total": 0.0})
-        g["accounts"].append({"account_id": a.id, "code": a.code, "name": a.name, "name_ar": a.name_ar, "amount": _r(amt)})
+        row = shown.get(a.code)
+        if not row:
+            row = shown[a.code] = {"account_id": a.id, "code": a.code, "name": a.name, "name_ar": a.name_ar, "amount": 0.0}
+            g["accounts"].append(row)
+        row["amount"] = _r(row["amount"] + amt)
         g["total"] = _r(g["total"] + amt)
+    for g in groups.values():
+        g["accounts"] = [r for r in sorted(g["accounts"], key=lambda r: r["code"]) if abs(r["amount"]) >= EPS]
     return [groups[k] for k in sorted(groups)]
 
 
-def income_statement_data(db: Session, brand_id: int, date_from: Optional[date], date_to: Optional[date], branch_id: Optional[int]):
+def income_statement_data(db: Session, brand_id: int, date_from: Optional[date], date_to: Optional[date], branch_id: Optional[int],
+                          detail: bool = False):
     accs = _accounts(db, brand_id)
     sums = _sums(db, brand_id, date_from, date_to, branch_id)
-    rev = _sections(accs, sums, ("REVENUE",))
-    exp = _sections(accs, sums, ("EXPENSE",))
+    rev = _sections(accs, sums, ("REVENUE",), detail)
+    exp = _sections(accs, sums, ("EXPENSE",), detail)
     revenue = _r(sum(g["total"] for g in rev))
     cos = _r(sum(g["total"] for g in exp if g["code"] == "5000"))
     opex = _r(sum(g["total"] for g in exp if g["code"] != "5000"))
@@ -529,8 +599,9 @@ def income_statement_data(db: Session, brand_id: int, date_from: Optional[date],
 
 @router.get("/income-statement")
 def income_statement(brand_id: int, date_from: Optional[str] = None, date_to: Optional[str] = None, branch_id: Optional[int] = None,
+                     layer: Optional[str] = None, detail: bool = False,
                      db: Session = Depends(get_db), user: User = Depends(get_accounting_user)):
-    return income_statement_data(db, brand_id, _d(date_from), _d(date_to), branch_id)
+    return income_statement_data(db, brand_id, _d(date_from), _d(date_to), _units(db, brand_id, branch_id, layer), detail)
 
 
 def balance_sheet_data(db: Session, brand_id: int, as_of: date):
@@ -573,10 +644,15 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
         rows.append({"area": "channel", "name": ch.name, "name_ar": ch.name_ar, "system": _r(system), "ledger": _r(d - c),
                      "difference": _r(system - (d - c))})
     branch_ids = [b.id for b in db.query(Branch.id).filter(Branch.brand_id == brand_id).all()]
-    cols = [Sale.physical_cash, Sale.physical_knet, Sale.physical_link, Sale.physical_wamd, Sale.physical_talabat, Sale.physical_keeta,
-            Sale.physical_jahez, Sale.physical_other, Sale.physical_snoonu, Sale.physical_website]
-    sales = sum(float(db.query(func.coalesce(func.sum(col), 0)).filter(Sale.branch_id.in_(branch_ids or [0]), Sale.date >= date_from,
-                                                                       Sale.date <= date_to).scalar()) for col in cols)
+    day_sales = db.query(Sale).filter(Sale.branch_id.in_(branch_ids or [0]), Sale.date >= date_from, Sale.date <= date_to).all()
+    sales = sum(sale_revenue_total(s) for s in day_sales)
+    short_over = sum(sum((getattr(s, f"physical_{m}") or 0) - sale_revenue(s, m) for m in SALE_METHODS)
+                     for s in day_sales if sale_has_count(s))
+    names = {b.id: (b.name, b.name_ar) for b in db.query(Branch).filter(Branch.id.in_(branch_ids or [0])).all()}
+    pending = [{"date": str(s.date), "branch_id": s.branch_id, "name": names.get(s.branch_id, ("", None))[0],
+                "name_ar": names.get(s.branch_id, ("", None))[1], "amount": _r(sale_revenue_total(s))}
+               for s in sorted(day_sales, key=lambda x: (x.date, x.branch_id))
+               if not sale_has_count(s) and abs(sale_revenue_total(s)) > 0.0005]
     period = _sums(db, brand_id, date_from, date_to)
     sale_led = 0.0
     for j_sum in db.query(func.coalesce(func.sum(AccJournalLine.credit - AccJournalLine.debit), 0))\
@@ -585,9 +661,18 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
             .filter(AccJournal.brand_id == brand_id, AccJournal.source == "sale", AccAccount.type == "REVENUE",
                     AccJournal.date >= date_from, AccJournal.date <= date_to).all():
         sale_led = float(j_sum[0])
-    rows.append({"area": "sales", "name": "Sales (Sales screen)", "name_ar": "المبيعات", "system": _r(sales), "ledger": _r(sale_led),
-                 "difference": _r(sales - sale_led)})
+    rows.append({"area": "sales", "name": "POS sales less refunds", "name_ar": "مبيعات نقاط البيع ناقص المرتجعات", "system": _r(sales),
+                 "ledger": _r(sale_led), "difference": _r(sales - sale_led)})
+    so_led = float(db.query(func.coalesce(func.sum(AccJournalLine.credit - AccJournalLine.debit), 0))
+                   .join(AccJournal, AccJournal.id == AccJournalLine.journal_id)
+                   .join(AccAccount, AccAccount.id == AccJournalLine.account_id)
+                   .filter(AccJournal.brand_id == brand_id, AccJournal.source == "sale", AccAccount.code.like("6295%"),
+                           AccJournal.date >= date_from, AccJournal.date <= date_to).scalar())
+    rows.append({"area": "short_over", "name": "Daily closing count less POS sales (over + / short -)",
+                 "name_ar": "الجرد اليومي ناقص مبيعات نقاط البيع (زيادة + / عجز -)", "system": _r(short_over), "ledger": _r(so_led),
+                 "difference": _r(short_over - so_led)})
     exp = float(db.query(func.coalesce(func.sum(Expense.amount), 0)).filter(Expense.branch_id.in_(branch_ids or [0]),
+                                                                            Expense.contract_payment_id.is_(None),
                                                                             Expense.date >= date_from, Expense.date <= date_to).scalar())
     exp_led = 0.0
     for r in db.query(func.coalesce(func.sum(AccJournalLine.debit - AccJournalLine.credit), 0))\
@@ -605,9 +690,25 @@ def reconciliation_data(db: Session, brand_id: int, date_from: date, date_to: da
         loan_part = float(r[0])
     rows.append({"area": "expenses", "name": "Expenses (Expenses screen, salaries net of advances)", "name_ar": "المصروفات",
                  "system": _r(exp), "ledger": _r(exp_led - loan_part), "difference": _r(exp - exp_led + loan_part)})
+    from app.models.hr import Contract, ContractPayment
+    today = datetime.now(timezone(timedelta(hours=3))).date()
+    con = 0.0
+    for cp, c in db.query(ContractPayment, Contract).join(Contract, Contract.id == ContractPayment.contract_id)\
+            .filter(Contract.branch_id.in_(branch_ids or [0]), ContractPayment.due_date >= date_from,
+                    ContractPayment.due_date <= date_to).all():
+        if cp.status == "paid" or ((c.status or "active") == "active" and cp.due_date <= today):
+            con += cp.amount or 0
+    con_led = float(db.query(func.coalesce(func.sum(AccJournalLine.debit - AccJournalLine.credit), 0))
+                    .join(AccJournal, AccJournal.id == AccJournalLine.journal_id)
+                    .join(AccAccount, AccAccount.id == AccJournalLine.account_id)
+                    .filter(AccJournal.brand_id == brand_id, AccJournal.source == "contract", AccAccount.type == "EXPENSE",
+                            AccJournal.date >= date_from, AccJournal.date <= date_to).scalar())
+    rows.append({"area": "contracts", "name": "Contracts and subscriptions (due on payment day)", "name_ar": "العقود والاشتراكات",
+                 "system": _r(con), "ledger": _r(con_led), "difference": _r(con - con_led)})
     tb = trial_balance_data(db, brand_id, None, date_to, None)
     del period
     return {"date_from": str(date_from), "date_to": str(date_to), "rows": rows, "trial_balance_balanced": tb["balanced"],
+            "pending_closing": pending,
             "all_matched": all(abs(r["difference"]) < 0.01 for r in rows) and tb["balanced"]}
 
 
@@ -663,14 +764,15 @@ def _xlsx(title: str, subtitle: str, header: list[str], rows: list[list], rtl: b
 @router.get("/export/{report}")
 def export_report(report: str, brand_id: int, lang: str = "en", date_from: Optional[str] = None, date_to: Optional[str] = None,
                   as_of: Optional[str] = None, account_id: Optional[int] = None, branch_id: Optional[int] = None,
-                  side: str = "payable", party: Optional[str] = None, db: Session = Depends(get_db), user: User = Depends(get_accounting_user)):
+                  side: str = "payable", party: Optional[str] = None, layer: Optional[str] = None, detail: bool = False,
+                  db: Session = Depends(get_db), user: User = Depends(get_accounting_user)):
     ar = lang == "ar"
     b = _brand(db, brand_id)
     company = (b.name_ar or b.name_en) if ar else b.name_en
     nm = (lambda o: (o.get("name_ar") or o.get("name")) if ar else o.get("name"))
     period = f"{date_from or ''} - {date_to or ''}"
     if report == "trial-balance":
-        d = trial_balance_data(db, brand_id, _d(date_from), _d(date_to), branch_id)
+        d = trial_balance_data(db, brand_id, _d(date_from), _d(date_to), _units(db, brand_id, branch_id, layer), detail)
         hdr = ["الرمز", "الحساب", "افتتاحي مدين", "افتتاحي دائن", "مدين", "دائن", "ختامي مدين", "ختامي دائن"] if ar else \
             ["Code", "Account", "Opening Dr", "Opening Cr", "Debit", "Credit", "Closing Dr", "Closing Cr"]
         rows = [[r["code"], nm(r), r["opening_dr"], r["opening_cr"], r["debit"], r["credit"], r["closing_dr"], r["closing_cr"]]
@@ -683,7 +785,9 @@ def export_report(report: str, brand_id: int, lang: str = "en", date_from: Optio
         d = ledger_data(db, account_id, _d(date_from), _d(date_to), branch_id)
         hdr = ["التاريخ", "رقم القيد", "البيان", "مدين", "دائن", "الرصيد"] if ar else ["Date", "Journal", "Description", "Debit", "Credit", "Balance"]
         rows = [["", "", "رصيد افتتاحي" if ar else "Opening balance", None, None, d["opening"]]]
-        rows += [[r["date"], r["number"], r["description"], r["debit"], r["credit"], r["balance"]] for r in d["rows"]]
+        multi = d["account"]["is_header"]
+        rows += [[r["date"], r["number"], (f"{r['code']} {nm(r)} - " if multi else "") + r["description"], r["debit"], r["credit"],
+                  r["balance"]] for r in d["rows"]]
         rows.append(["**" + ("الإجمالي" if ar else "Total"), "", "", d["debit"], d["credit"], d["closing"]])
         a = d["account"]
         return _xlsx(("كشف حساب" if ar else "Account Ledger"), f"{company} {a['code']} {nm(a)} {period}", hdr, rows, ar)
@@ -706,7 +810,7 @@ def export_report(report: str, brand_id: int, lang: str = "en", date_from: Optio
         rows.append(["**" + ("الإجمالي" if ar else "Total"), "", "", "", d["debit"], d["credit"], d["closing"]])
         return _xlsx(("كشف حساب" if ar else "Statement of account"), f"{company} {nm(d)} {period}", hdr, rows, ar)
     if report == "income-statement":
-        d = income_statement_data(db, brand_id, _d(date_from), _d(date_to), branch_id)
+        d = income_statement_data(db, brand_id, _d(date_from), _d(date_to), _units(db, brand_id, branch_id, layer), detail)
         rows = []
         for g in d["revenue"] + d["expenses"]:
             rows.append(["**" + nm(g), None])

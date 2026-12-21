@@ -19,13 +19,14 @@ from app.models.branch import Branch
 from app.models.cash import CashTransaction
 from app.models.channel import PaymentChannel, ChannelTransaction
 from app.models.expense import Expense, ExpenseCategory
-from app.models.hr import Brand, SalaryPayment, AdvanceLoan, Employee
+from app.models.hr import Brand, SalaryPayment, AdvanceLoan, Employee, Contract, ContractPayment
 from app.models.proceeds import ProceedsReceipt, PROCEEDS_METHODS
 from app.models.procurement import ProcOrder, ProcInvoice, ProcPayment
 from app.models.purchase import PurchaseOrder, PurchaseCategory, Invoice
 from app.models.transfer import TransferOrder, TransferOrderLine, TransferItem
 from app.models.renewal import RenewalRequest
-from app.models.sale import Sale
+from app.models.sale import Sale, SALE_METHODS, revenue as sale_revenue, has_count as sale_has_count, delivery as sale_delivery
+from app.models.pos import PosSettings, PosStockCost
 from app.utils.chart_template import CHART_TEMPLATE
 from app.utils.ledger_access import get_settings
 
@@ -38,7 +39,23 @@ EXTRA_ACCOUNTS = [
     ("1139", "Bank - not specified", "بنك - غير محدد", "ASSET", "bank", "1100", False, "BalancesWithBanks"),
     ("1225", "TAP receivable (website orders)", "مستحق من تاب (طلبات الموقع الإلكتروني)", "ASSET", "receivable", "1200", False, "CurrentTradeReceivables"),
     ("1280", "Due from related parties", "مستحق من أطراف ذات علاقة", "ASSET", "receivable", "1200", False, "OtherCurrentReceivables"),
+    ("4100", "Sales", "المبيعات", "REVENUE", "sales", "4000", True, "RevenueFromSaleOfGoods"),
+    ("4300", "Delivery income", "إيرادات التوصيل", "REVENUE", "sales", "4000", False, "RevenueFromRenderingOfServices"),
+    ("1150", "POS sales awaiting daily closing", "مبيعات نقاط البيع بانتظار الإقفال اليومي", "ASSET", "cash", "1100", False, "CashOnHand"),
+    ("6295", "Cash short and over", "العجز والزيادة في النقدية", "EXPENSE", "operating_expense", "6000", False, "OtherExpenseByNature"),
 ]
+# Balance-sheet accounts that are kept per unit (receivables per sales branch, stock per store/kitchen/branch).
+# All revenue and expense accounts are kept per unit too.
+UNIT_SPLIT_CODES = {"1150", "1210", "1220", "1225", "1230", "1240", "1250", "1260", "1310", "1320", "1330"}
+# Sub-accounts opened automatically: per unit, per expense head, per branch sales method.
+AUTO_KINDS = ("unit", "head", "sales")
+SALES_METHODS = (("cash", "Cash", "نقدي"), ("knet", "KNET", "كي نت"), ("link", "Link", "لينك"), ("wamd", "WAMD", "ومض"),
+                 ("talabat", "Talabat", "طلبات"), ("keeta", "Keeta", "كيتا"), ("jahez", "Jahez", "جاهز"),
+                 ("snoonu", "Snoonu", "سنونو"), ("website", "Website", "الموقع الإلكتروني"), ("other", "Other", "أخرى"))
+
+
+def auto_kind(a) -> str:
+    return (a.system_key or "").split(":", 1)[0] if a and a.system_key else ""
 
 SETTING_DEFAULTS = {
     "bank_default": ("1139", "Bank payments with no payment channel", "مدفوعات بنكية بدون قناة دفع"),
@@ -58,6 +75,9 @@ SETTING_DEFAULTS = {
     "transfers_food": ("5110", "Internal transfers - food items", "التحويلات الداخلية - مواد غذائية"),
     "transfers_packaging": ("5130", "Internal transfers - packaging", "التحويلات الداخلية - تغليف"),
     "related_receivable": ("1280", "Internal transfers to the other company (due from)", "تحويلات للشركة الأخرى (مستحق من)"),
+    "cash_short_over": ("6295", "Daily closing count different from POS sales", "فرق الجرد اليومي عن مبيعات نقاط البيع"),
+    "awaiting_closing": ("1150", "POS sales of days with no daily closing", "مبيعات أيام بدون إقفال يومي"),
+    "accrued_expenses": ("2120", "Contracts and subscriptions accrued on payment day", "العقود والاشتراكات المستحقة في يوم الدفع"),
     "related_payable": ("2150", "Internal transfers from the other company (due to)", "تحويلات من الشركة الأخرى (مستحق إلى)"),
 }
 
@@ -70,6 +90,11 @@ EXPENSE_CATEGORY_DEFAULTS = [
 ]
 PURCHASE_CATEGORY_DEFAULTS = [("packag", "5130"), ("consum", "5130"), ("equip", "6250")]
 CHANNEL_START = date(2026, 10, 1)
+# With inventory accounting, stock bought goes to Inventory and leaves it as the POS uses it up.
+COST_TO_INVENTORY = {"5110": "1310", "5120": "1320", "5130": "1330"}
+CATEGORY_INVENTORY = {"food": "1310", "beverage": "1320", "packaging": "1330"}
+CATEGORY_COST = {"food": "5110", "beverage": "5120", "packaging": "5130"}
+STOCK_VARIANCE = "5140"
 
 
 def _r(x) -> float:
@@ -86,7 +111,12 @@ class Ledger:
         self.maps: dict[tuple[int, str, str], int] = {}
         self.branch_brand = {b.id: b.brand_id for b in db.query(Branch).all()}
         self.branch_name = {b.id: (b.name, b.name_ar) for b in db.query(Branch).all()}
+        self.admin_of: dict[int, int] = {}
+        for b in db.query(Branch).filter(Branch.unit_type == "administration").order_by(Branch.id).all():
+            self.admin_of.setdefault(b.brand_id, b.id)
+        self.accs: dict[int, AccAccount] = {}
         for a in db.query(AccAccount).all():
+            self.accs[a.id] = a
             self.by_code[(a.brand_id, a.code)] = a.id
             if a.system_key:
                 self.by_key[(a.brand_id, a.system_key)] = a.id
@@ -105,7 +135,66 @@ class Ledger:
         self.db.flush()
         self.by_key[(brand_id, key)] = a.id
         self.by_code[(brand_id, code)] = a.id
+        self.accs[a.id] = a
         return a.id
+
+    def _child(self, parent_id: int, key: str, code: str, name: str, name_ar: Optional[str], header: bool = False) -> int:
+        """A sub-account opened on its first entry; it takes its type and XBRL concept from the parent."""
+        p = self.accs[parent_id]
+        if (p.brand_id, key) in self.by_key:
+            return self.by_key[(p.brand_id, key)]
+        while (p.brand_id, code) in self.by_code:
+            code += "a"
+        a = AccAccount(brand_id=p.brand_id, code=code, name=name[:200], name_ar=(name_ar or name)[:200], type=p.type,
+                       subtype=p.subtype, parent_code=p.code, is_header=header, concept=p.concept, system_key=key)
+        p.is_header = True
+        self.db.add(a)
+        self.db.flush()
+        self.by_key[(p.brand_id, key)] = a.id
+        self.by_code[(p.brand_id, code)] = a.id
+        self.accs[a.id] = a
+        return a.id
+
+    def _unit_name(self, branch_id: Optional[int]) -> tuple[str, str]:
+        if not branch_id:
+            return "Not assigned to a branch", "غير موزع على فرع"
+        n, n_ar = self.branch_name.get(branch_id, (str(branch_id), None))
+        return n, n_ar or n
+
+    def unit(self, account_id: int, branch_id: Optional[int]) -> int:
+        """The account's sub-account for one unit, e.g. 6210 Rent -> 6210-03 Rent - Al Jahra."""
+        p = self.accs[account_id]
+        n, n_ar = self._unit_name(branch_id)
+        return self._child(account_id, f"unit:{account_id}:{branch_id or 0}", f"{p.code}-{branch_id or 0:02d}",
+                           f"{p.name} - {n}", f"{p.name_ar or p.name} - {n_ar}")
+
+    def head(self, account_id: int, cat: ExpenseCategory) -> int:
+        """Every expense head has its own account under the account it is mapped to, e.g. 6270.8 Petrol."""
+        p = self.accs[account_id]
+        return self._child(account_id, f"head:{cat.id}:{account_id}", f"{p.code}.{cat.id}", cat.name, cat.name_ar)
+
+    def sales(self, brand_id: int, branch_id: int, method: int) -> int:
+        """Sales - <branch> - <payment method>, under the sales account (4100 unless mapped)."""
+        base = self.maps.get((brand_id, "setting", "sales")) or self.code(brand_id, "4100")
+        p = self.accs[base]
+        n, n_ar = self._unit_name(branch_id)
+        br = self._child(base, f"sales:{branch_id}", f"{p.code}-{branch_id:02d}", f"Sales - {n}", f"المبيعات - {n_ar}", True)
+        key, en, ar = SALES_METHODS[method]
+        return self._child(br, f"sales:{branch_id}:{key}", f"{p.code}-{branch_id:02d}-{method + 1:02d}",
+                           f"Sales - {n} - {en}", f"المبيعات - {n_ar} - {ar}")
+
+    def split_by_unit(self, e: "Entry") -> None:
+        """Moves revenue, expense, receivable and stock lines to the sub-account of their unit. Lines with no
+        unit: income and expenses go to the brand's Administration (combined), the rest to 'not assigned'."""
+        lines = []
+        for acc, bid, dr, cr, memo, party in e.lines:
+            a = self.accs.get(acc)
+            if a and auto_kind(a) in ("", "head") and (a.type in ("REVENUE", "EXPENSE") or a.code in UNIT_SPLIT_CODES):
+                if not bid and a.type in ("REVENUE", "EXPENSE"):
+                    bid = self.admin_of.get(e.brand_id)
+                acc = self.unit(acc, bid)
+            lines.append((acc, bid, dr, cr, memo, party))
+        e.lines = lines
 
     def cashbox(self, branch_id: int) -> int:
         brand = self.branch_brand[branch_id]
@@ -181,29 +270,53 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
         ch = chans.get(channel_id) if channel_id else None
         return L.channel(ch, ch.brand_id or brand_id) if ch else None
 
-    # Sales: physical takings per method; cash goes to the branch cash box, the rest is due from the provider.
+    # Sales: revenue is the POS sales less refunds, per payment method. Takings come from the daily closing count:
+    # cash to the branch cash box, the rest due from the provider. Count differences go to cash short/over; a day
+    # with POS sales but no count waits in "awaiting daily closing" until it is counted.
     for s in db.query(Sale).filter(Sale.date >= start).all():
         brand = L.branch_brand.get(s.branch_id)
         if not brand:
             continue
         e = Entry(f"sale:{s.id}", brand, s.date, f"Sales {s.date:%d/%m/%Y}", "sale")
-        parts = {
-            "knet": s.physical_knet, "link": (s.physical_link or 0) + (s.physical_wamd or 0), "talabat": s.physical_talabat,
-            "keeta": s.physical_keeta, "jahez": s.physical_jahez, "snoonu": s.physical_snoonu, "website": s.physical_website,
-        }
-        e.dr(L.cashbox(s.branch_id), s.physical_cash, s.branch_id, "Cash")
-        for m, amt in parts.items():
-            e.dr(L.code(brand, RECEIVABLE_CODES[m]), amt, s.branch_id, m.upper(), f"customer:{m}")
-        e.dr(L.setting(brand, "corporate_customers"), s.physical_other, s.branch_id, "Other", "customer:other")
-        total = sum(l[2] for l in e.lines)
-        e.cr(L.setting(brand, "sales"), total - _r(s.physical_website), s.branch_id)
-        e.cr(L.code(brand, "4150"), s.physical_website, s.branch_id, "Website")
+        rev = {m: sale_revenue(s, m) for m in SALE_METHODS}
+        if sale_has_count(s):
+            take = {m: getattr(s, f"physical_{m}") or 0 for m in SALE_METHODS}
+            e.dr(L.cashbox(s.branch_id), take["cash"], s.branch_id, "Cash")
+            for m in RECEIVABLE_CODES:
+                amt = take[m] + (take["wamd"] if m == "link" else 0)
+                e.dr(L.code(brand, RECEIVABLE_CODES[m]), amt, s.branch_id, m.upper(), f"customer:{m}")
+            e.dr(L.setting(brand, "corporate_customers"), take["other"], s.branch_id, "Other", "customer:other")
+            for m, label, _ in SALES_METHODS:
+                diff = _r(take[m] - rev[m])
+                if abs(diff) > EPS:
+                    e.cr(L.setting(brand, "cash_short_over"), diff, s.branch_id, f"{label} {'over' if diff > 0 else 'short'}")
+        else:
+            e.dr(L.setting(brand, "awaiting_closing"), sum(rev.values()), s.branch_id, "No daily closing yet")
+        # Delivery charges paid with the food are delivery income, not sales.
+        fees = {m: sale_delivery(s, m) for m in SALE_METHODS}
+        for i, (m, label, _) in enumerate(SALES_METHODS):
+            food = _r(rev[m] - fees[m])
+            if abs(food) > EPS:
+                e.cr(L.sales(brand, s.branch_id, i), food, s.branch_id, label)
+        if abs(sum(fees.values())) > EPS:
+            e.cr(L.code(brand, "4300"), _r(sum(fees.values())), s.branch_id, "Delivery charges")
         out.append(e)
 
     pcats = {c.id: c.name for c in db.query(PurchaseCategory).all()}
 
+    pos = db.query(PosSettings).first()
+    inventory_on = bool(pos and pos.inventory_accounting)
+    code_of = {acc_id: code for (_, code), acc_id in L.by_code.items()}
+
     def purchase_acc(brand: int, cat_id: Optional[int]) -> int:
-        return L.mapped(brand, "purchase_category", cat_id or 0, pcats.get(cat_id, ""), PURCHASE_CATEGORY_DEFAULTS, "5110")
+        acc = L.mapped(brand, "purchase_category", cat_id or 0, pcats.get(cat_id, ""), PURCHASE_CATEGORY_DEFAULTS, "5110")
+        inv = COST_TO_INVENTORY.get(code_of.get(acc, "")) if inventory_on else None
+        return L.code(brand, inv) if inv else acc
+
+    def transfer_acc(brand: int, key: str) -> int:
+        if inventory_on:
+            return L.code(brand, CATEGORY_INVENTORY["packaging" if key == "transfers_packaging" else "food"])
+        return L.setting(brand, key)
 
     # Branch purchases: cash purchases leave the branch cash box on the order date (as in the cash box);
     # credit purchases go to suppliers when invoiced and are cleared when the invoice is paid.
@@ -243,13 +356,16 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
                 out.append(p)
 
     # Expenses (including contract and renewal mirrors). Salary mirrors are handled with the salary.
-    ecats = {c.id: c.name for c in db.query(ExpenseCategory).all()}
+    ecat_rows = {c.id: c for c in db.query(ExpenseCategory).all()}
+    ecats = {c.id: c.name for c in ecat_rows.values()}
     renewal_box = {r.id: r.cash_txn_id for r in db.query(RenewalRequest).filter(RenewalRequest.cash_txn_id.isnot(None)).all()}
     txn_branch = {t.id: t.branch_id for t in db.query(CashTransaction).filter(CashTransaction.id.in_(list(renewal_box.values()) or [0])).all()}
     salary_exp: dict[int, Expense] = {}
     for x in db.query(Expense).filter(Expense.date >= start).all():
         if x.salary_payment_id:
             salary_exp[x.salary_payment_id] = x
+            continue
+        if x.contract_payment_id:
             continue
         brand = L.branch_brand.get(x.branch_id)
         if not brand:
@@ -259,7 +375,10 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
             debit = L.maps.get((brand, "expense_category", str(x.category_id))) or L.setting(brand, "renewals")
         else:
             debit = L.mapped(brand, "expense_category", x.category_id or 0, ecats.get(x.category_id, ""), EXPENSE_CATEGORY_DEFAULTS, "6270")
-        e.dr(debit, x.amount, x.branch_id)
+        if x.category_id in ecat_rows:
+            debit = L.head(debit, ecat_rows[x.category_id])
+        cc = x.cost_branch_id if x.cost_branch_id and L.branch_brand.get(x.cost_branch_id) == brand else x.branch_id
+        e.dr(debit, x.amount, cc)
         pm = x.payment_method or "cash"
         if pm == "cash":
             e.cr(L.cashbox(x.branch_id), x.amount, x.branch_id)
@@ -271,6 +390,43 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
         else:
             e.cr(chan_acc(x.channel_id, brand) or L.setting(brand, "bank_default"), x.amount, x.branch_id)
         out.append(e)
+
+    # Contracts and subscriptions: each instalment is accrued on its payment day (Dr expense of the charged
+    # branch, Cr accrued expenses) and the accrual is cleared when it is paid.
+    from app.routes.hr import _contract_expense_category
+    today = datetime.now(timezone(timedelta(hours=3))).date()
+    contracts = {c.id: c for c in db.query(Contract).filter(Contract.branch_id.isnot(None)).all()}
+    kind_cat: dict[str, ExpenseCategory] = {}
+    for cp in db.query(ContractPayment).filter(ContractPayment.contract_id.in_(list(contracts) or [0])).all():
+        c = contracts[cp.contract_id]
+        brand = L.branch_brand.get(c.branch_id)
+        paid = cp.status == "paid"
+        due = cp.due_date
+        if not brand or not due or (not paid and (c.status not in (None, "active") or due > today)):
+            continue
+        pay_day = cp.paid_date or due
+        if max(due, pay_day) < start:
+            continue
+        if (c.kind or "") not in kind_cat:
+            kind_cat[c.kind or ""] = _contract_expense_category(db, c.kind)
+        cat = kind_cat[c.kind or ""]
+        debit = L.head(L.mapped(brand, "expense_category", cat.id, cat.name, EXPENSE_CATEGORY_DEFAULTS, "6270"), cat)
+        cc = c.cost_branch_id if c.cost_branch_id and L.branch_brand.get(c.cost_branch_id) == brand else c.branch_id
+        party = f"contract:{c.id}"
+        if due >= start:
+            e = Entry(f"contract_accrual:{cp.id}", brand, due, f"{c.name} - {due:%b %Y} (accrued)"[:200], "contract")
+            e.dr(debit, cp.amount, cc)
+            e.cr(L.setting(brand, "accrued_expenses"), cp.amount, c.branch_id, "", party)
+            out.append(e)
+        if paid and pay_day >= start:
+            e = Entry(f"contract_pay:{cp.id}", brand, pay_day, f"{c.name} - {due:%b %Y} paid"[:200], "contract")
+            e.dr(L.setting(brand, "accrued_expenses") if due >= start else debit, cp.amount,
+                 c.branch_id if due >= start else cc, "", party if due >= start else None)
+            if (cp.payment_method or "bank_transfer") == "cash":
+                e.cr(L.cashbox(c.branch_id), cp.amount, c.branch_id)
+            else:
+                e.cr(chan_acc(cp.channel_id, brand) or L.setting(brand, "bank_default"), cp.amount, c.branch_id)
+            out.append(e)
 
     # Salaries: gross (net + advance deducted) to salaries; the advance part clears staff advances.
     sal_ids = list(salary_exp)
@@ -371,6 +527,11 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
     # Central Purchases (Purchase Office): invoices to suppliers, payments from channel / office petty cash.
     orders = {o.id: o for o in db.query(ProcOrder).all()}
     pinv = {i.id: i for i in db.query(ProcInvoice).all()}
+    # With inventory accounting, central purchases are stock held at the brand's central store.
+    store_of: dict[int, int] = {}
+    if inventory_on:
+        for b in db.query(Branch.id, Branch.brand_id).filter(Branch.unit_type == "central_store").order_by(Branch.id).all():
+            store_of.setdefault(b.brand_id, b.id)
     for inv in pinv.values():
         if inv.date < start:
             continue
@@ -381,7 +542,7 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
             e.dr(L.setting(brand, "opening_equity"), inv.total_amount)
         else:
             o = orders.get(inv.order_id)
-            e.dr(purchase_acc(brand, o.category_id if o else None), inv.total_amount)
+            e.dr(purchase_acc(brand, o.category_id if o else None), inv.total_amount, store_of.get(brand))
         e.cr(L.setting(brand, "suppliers"), inv.total_amount, None, "", f"supplier:{inv.supplier_id}")
         out.append(e)
     cash_box_of = {t.id: t.branch_id for t in db.query(CashTransaction.id, CashTransaction.branch_id)
@@ -413,26 +574,105 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
             continue
         value: dict[str, float] = {}
         for ln in tlines.get(o.id, []):
-            qty = ln.received_qty if o.status == "received" and ln.received_qty is not None else ln.dispatched_qty
+            sent = ln.dispatched_qty if ln.dispatched_qty is not None else ln.requested_qty
+            qty = ln.received_qty if o.status == "received" and ln.received_qty is not None else sent
             key = "transfers_packaging" if item_cat.get(ln.item_id) == "packaging" else "transfers_food"
             value[key] = value.get(key, 0.0) + (qty or 0) * (ln.unit_price or 0)
         names = f"{L.branch_name.get(src, ('',))[0]} -> {L.branch_name.get(dst, ('',))[0]}"
         if b_src == b_dst:
             e = Entry(f"transfer:{o.id}", b_src, o.date, f"Internal transfer #{o.id} {names}"[:200], "transfer")
             for key, v in value.items():
-                e.dr(L.setting(b_src, key), v, dst)
-                e.cr(L.setting(b_src, key), v, src)
+                e.dr(transfer_acc(b_src, key), v, dst)
+                e.cr(transfer_acc(b_src, key), v, src)
             out.append(e)
             continue
         e = Entry(f"transfer:{o.id}", b_src, o.date, f"Internal transfer #{o.id} {names}"[:200], "transfer")
         d = Entry(f"transfer_in:{o.id}", b_dst, o.date, f"Internal transfer #{o.id} {names}"[:200], "transfer")
         for key, v in value.items():
             e.dr(L.setting(b_src, "related_receivable"), v, src, "", f"company:{b_dst}")
-            e.cr(L.setting(b_src, key), v, src)
-            d.dr(L.setting(b_dst, key), v, dst)
+            e.cr(transfer_acc(b_src, key), v, src)
+            d.dr(transfer_acc(b_dst, key), v, dst)
             d.cr(L.setting(b_dst, "related_payable"), v, dst, "", f"company:{b_src}")
         out += [e, d]
 
+    # Stock the POS used up at each branch in a day: recipes sold go to cost of sales, waste and
+    # count differences to stock variance, out of Inventory.
+    if inventory_on:
+        used: dict[tuple[int, date], list[PosStockCost]] = {}
+        for c in db.query(PosStockCost).filter(PosStockCost.date >= start).all():
+            used.setdefault((c.branch_id, c.date), []).append(c)
+        for (bid, d), rows in sorted(used.items()):
+            brand = L.branch_brand.get(bid)
+            if not brand:
+                continue
+            e = Entry(f"pos_stock:{bid}:{d.isoformat()}", brand, d, f"Stock used {d:%d/%m/%Y}", "pos_stock")
+            for c in rows:
+                expense = L.code(brand, CATEGORY_COST.get(c.category, "5110") if c.kind == "sold" else STOCK_VARIANCE)
+                stock = L.code(brand, CATEGORY_INVENTORY.get(c.category, "1310"))
+                memo = f"{c.kind} {c.category}"
+                if c.cost >= 0:
+                    e.dr(expense, c.cost, bid, memo)
+                    e.cr(stock, c.cost, bid, memo)
+                else:
+                    e.dr(stock, -c.cost, bid, memo)
+                    e.cr(expense, -c.cost, bid, memo)
+            out.append(e)
+
+        out += _stock_entries(db, L, start)
+
+    return out
+
+
+def _stock_entries(db: Session, L: "Ledger", start: date) -> list["Entry"]:
+    """Central Kitchen production (value moves from the ingredients to the prepared item, no expense),
+    opening stock, and invoice price differences on stock already used (to cost of sales)."""
+    import json as _json
+    from app.models.inventory import OpeningStock, OpeningStockLine, ProductionOrder, ProductionOrderLine, StockItem
+    from app.models.pos import PosStockPush
+    from app.utils.pos_stock import category_map, central_store
+
+    out: list[Entry] = []
+    cat = {i.id: i.category for i in db.query(StockItem.id, StockItem.category).all()}
+    inv_acc = lambda brand, c: L.code(brand, CATEGORY_INVENTORY.get(c or "food", "1310"))
+    for o in db.query(ProductionOrder).filter(ProductionOrder.date >= start, ProductionOrder.cost.isnot(None)).all():
+        brand = L.branch_brand.get(o.branch_id)
+        if not brand:
+            continue
+        e = Entry(f"production:{o.id}", brand, o.date, f"Central Kitchen production #{o.id}", "production")
+        e.dr(inv_acc(brand, cat.get(o.stock_item_id)), o.cost, o.branch_id, "produced")
+        for ln in db.query(ProductionOrderLine).filter(ProductionOrderLine.order_id == o.id).all():
+            e.cr(inv_acc(brand, cat.get(ln.stock_item_id)), ln.cost or 0, o.branch_id, "used in production")
+        if e.balanced():
+            out.append(e)
+    for op in db.query(OpeningStock).filter(OpeningStock.date >= start).all():
+        brand = L.branch_brand.get(op.branch_id)
+        if not brand:
+            continue
+        e = Entry(f"opening_stock:{op.id}", brand, op.date, f"Opening stock #{op.id}", "opening")
+        total = 0.0
+        for ln in db.query(OpeningStockLine).filter(OpeningStockLine.opening_id == op.id).all():
+            v = _r((ln.quantity or 0) * (ln.unit_cost or 0))
+            e.dr(inv_acc(brand, cat.get(ln.stock_item_id)), v, op.branch_id, "opening stock")
+            total += v
+        e.cr(L.setting(brand, "opening_equity"), total, None, "Opening stock")
+        if e.balanced():
+            out.append(e)
+    pushes = db.query(PosStockPush).filter(PosStockPush.key.like("revalue:proc_invoice:%"), PosStockPush.status == "done").all()
+    for p in pushes:
+        inv = db.get(ProcInvoice, int(p.key.rsplit(":", 1)[1]))
+        if not inv or inv.date < start or not p.result:
+            continue
+        brand, store = inv.brand_id, central_store(db, inv.brand_id)
+        cats = category_map(db, brand)
+        e = Entry(p.key, brand, inv.date, f"Invoice price on stock already used, invoice {inv.invoice_number or inv.id}"[:200],
+                  "stock_revalue")
+        for ln in _json.loads(p.result).get("lines", []):
+            c = cats.get(ln["ingredientId"], "food")
+            amount = float(ln.get("unapplied") or 0)
+            e.dr(L.code(brand, CATEGORY_COST.get(c, "5110")), amount, store.id if store else None, "invoice price")
+            e.cr(inv_acc(brand, c), amount, store.id if store else None, "invoice price")
+        if e.balanced():
+            out.append(e)
     return out
 
 
@@ -495,11 +735,17 @@ def opening_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
     for brand in {bb for bb in L.branch_brand.values() if bb}:
         branch_ids = [k for k, v in L.branch_brand.items() if v == brand]
         for m in PROCEEDS_METHODS:
-            due = db.query(func.coalesce(func.sum(cols[m]), 0)).filter(Sale.branch_id.in_(branch_ids), Sale.date >= CHANNEL_START,
-                                                                       Sale.date < start).scalar()
-            got = db.query(func.coalesce(func.sum(ProceedsReceipt.amount + func.coalesce(ProceedsReceipt.fees, 0)), 0)).filter(
-                ProceedsReceipt.brand_id == brand, ProceedsReceipt.method == m, ProceedsReceipt.date < start).scalar()
-            entry(brand).dr(L.code(brand, RECEIVABLE_CODES[m]), _r(due) - _r(got), None, f"{m.upper()} receivable", f"customer:{m}")
+            bal: dict[Optional[int], float] = {}
+            for bid, due in db.query(Sale.branch_id, func.coalesce(func.sum(cols[m]), 0)).filter(
+                    Sale.branch_id.in_(branch_ids), Sale.date >= CHANNEL_START, Sale.date < start).group_by(Sale.branch_id).all():
+                bal[bid] = bal.get(bid, 0.0) + _r(due)
+            for bid, got in db.query(ProceedsReceipt.branch_id, func.coalesce(func.sum(
+                    ProceedsReceipt.amount + func.coalesce(ProceedsReceipt.fees, 0)), 0)).filter(
+                    ProceedsReceipt.brand_id == brand, ProceedsReceipt.method == m, ProceedsReceipt.date < start)\
+                    .group_by(ProceedsReceipt.branch_id).all():
+                bal[bid] = bal.get(bid, 0.0) - _r(got)
+            for bid in sorted(bal, key=lambda k: k or 0):
+                entry(brand).dr(L.code(brand, RECEIVABLE_CODES[m]), bal[bid], bid, f"{m.upper()} receivable", f"customer:{m}")
         # Staff advances outstanding: approved advances before start less salary deductions booked before start.
         emp_ids = [e.id for e in db.query(Employee.id).filter(Employee.branch_id.in_(branch_ids)).all()]
         adv: dict[int, float] = {}
@@ -553,7 +799,10 @@ def _sync_ledger(db: Session, user_id: Optional[int] = None) -> dict:
         return result
     ensure_chart(db)
     L = Ledger(db)
-    expected = {e.key: e for e in build_entries(db, L, s.start_date) + opening_entries(db, L, s.start_date)}
+    entries = build_entries(db, L, s.start_date) + opening_entries(db, L, s.start_date)
+    for e in entries:
+        L.split_by_unit(e)
+    expected = {e.key: e for e in entries}
     active = {j.source_key: j for j in db.query(AccJournal).filter(AccJournal.source_key.isnot(None), AccJournal.is_active.is_(True)).all()}
     for key, e in expected.items():
         if not e.lines:

@@ -543,10 +543,14 @@ SALARY_EXPENSE_CATEGORY = ("Salaries", "الرواتب")
 
 
 def _admin_branch(db: Session, brand_id: Optional[int]) -> Optional[Branch]:
-    """Administration branch of the brand (payroll expenses are booked here)."""
-    q = db.query(Branch).filter(Branch.name.like("Administration%"))
-    b = q.filter(Branch.brand_id == brand_id).order_by(Branch.id).first() if brand_id else None
-    return b or q.order_by(Branch.id).first()
+    """Unit payroll expenses are booked under: the brand's HR office, else its Administration. The salary
+    cost itself still goes to the employee's own branch in the ledger."""
+    for kind in ("hr_office", "administration"):
+        q = db.query(Branch).filter(Branch.unit_type == kind)
+        b = q.filter(Branch.brand_id == brand_id).order_by(Branch.id).first() if brand_id else None
+        if b:
+            return b
+    return db.query(Branch).filter(Branch.unit_type == "administration").order_by(Branch.id).first()
 
 
 def _payroll_month_end(month: Optional[str]) -> Optional[date]:
@@ -582,6 +586,7 @@ def _sync_salary_expense(db: Session, sp: SalaryPayment):
         exp = Expense(salary_payment_id=sp.id)
         db.add(exp)
     exp.branch_id = admin.id
+    exp.cost_branch_id = emp_branch.id if emp_branch and emp_branch.unit_type == "sales" else None
     exp.category_id = cat.id
     exp.date = _payroll_month_end(sp.month) or sp.paid_date or date.today()
     exp.description = f"Salary {sp.month} — {emp.name if emp else ''}".strip(" —")
@@ -1958,6 +1963,7 @@ def _sync_payment_expense(db: Session, p: ContractPayment, c: Contract):
         exp = Expense(contract_payment_id=p.id)
         db.add(exp)
     exp.branch_id = c.branch_id
+    exp.cost_branch_id = c.cost_branch_id
     exp.category_id = cat.id
     exp.date = _payroll_month_end(f"{p.due_date:%Y-%m}") or p.due_date
     exp.description = f"{c.name} — {p.due_date:%b %Y}"
@@ -1972,9 +1978,14 @@ def _sync_contract_expenses(db: Session, c: Contract):
         _sync_payment_expense(db, p, c)
 
 
+def _charged_branch(db: Session, branch_id: Optional[int], cost_branch_id: str) -> Optional[int]:
+    from app.routes.expenses import _cost_branch
+    return _cost_branch(db, branch_id, cost_branch_id) if branch_id else None
+
+
 def _contract_to_dict(c):
     return {
-        "id": c.id, "brand_id": c.brand_id, "branch_id": c.branch_id,
+        "id": c.id, "brand_id": c.brand_id, "branch_id": c.branch_id, "cost_branch_id": c.cost_branch_id,
         "name": c.name or "", "kind": c.kind or "",
         "place": c.place or "", "period": c.period or "", "value": c.value or 0,
         "start_date": str(c.start_date) if c.start_date else "",
@@ -2007,7 +2018,7 @@ def create_contract(
     payment_day: int = Form(1), notes: str = Form(""),
     status: str = Form("active"),
     brand_id: Optional[int] = Form(None),
-    branch_id: Optional[int] = Form(None),
+    branch_id: Optional[int] = Form(None), cost_branch_id: str = Form(""),
     db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):
     if user.role not in SALARY_VISIBLE_ROLES:
@@ -2018,6 +2029,7 @@ def create_contract(
         value=value, monthly_payment=monthly_payment,
         payment_day=payment_day, notes=notes or None, status=status,
         brand_id=brand_id, branch_id=branch_id,
+        cost_branch_id=_charged_branch(db, branch_id, cost_branch_id),
         start_date=date.fromisoformat(start_date) if start_date else None,
         end_date=date.fromisoformat(end_date) if end_date else None,
     )
@@ -2037,7 +2049,7 @@ def update_contract(
     end_date: str = Form(""), monthly_payment: float = Form(0),
     payment_day: int = Form(1), notes: str = Form(""),
     status: str = Form("active"),
-    branch_id: Optional[int] = Form(None),
+    branch_id: Optional[int] = Form(None), cost_branch_id: str = Form(""),
     db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):
     if user.role not in SALARY_VISIBLE_ROLES:
@@ -2047,6 +2059,7 @@ def update_contract(
         raise HTTPException(404, "Contract not found")
     c.name = name
     c.branch_id = branch_id
+    c.cost_branch_id = _charged_branch(db, branch_id, cost_branch_id)
     c.kind = kind or None
     c.place = place or None
     c.period = period or None

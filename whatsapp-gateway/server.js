@@ -6,6 +6,7 @@ import { Boom } from "@hapi/boom";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
@@ -14,6 +15,9 @@ const PORT = Number(process.env.PORT || 3000);
 const API_KEY = process.env.WHATSAPP_API_KEY || "";
 const AUTH_DIR = process.env.AUTH_DIR || "/data/auth";
 const SESSION = "default";
+// Optional: forward direct messages to an app that answers them (the AI assistant).
+const WEBHOOK_URL = process.env.WEBHOOK_URL || "";
+const WEBHOOK_KEY = process.env.WEBHOOK_KEY || "";
 
 const logger = pino({ level: process.env.LOG_LEVEL || "info" });
 
@@ -44,6 +48,51 @@ function offlineTooLong() {
   return Date.now() - offlineSince > UNHEALTHY_AFTER_MS;
 }
 
+async function senderPhone(m, jid) {
+  if (jid.endsWith("@s.whatsapp.net")) return jid;
+  if (m.key?.senderPn) return m.key.senderPn;
+  try {
+    return (await sock?.signalRepository?.lidMapping?.getPNForLID?.(jid)) || "";
+  } catch {
+    return "";
+  }
+}
+
+async function handleIncoming(m) {
+  const jid = m.key?.remoteJid || "";
+  if (m.key?.fromMe || !(jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid"))) return;
+  const msg = m.message || {};
+  const text = msg.conversation || msg.extendedTextMessage?.text || "";
+  const audio = msg.audioMessage;
+  if (!text && !audio) return;
+  const body = { from: jid, phone: await senderPhone(m, jid), name: m.pushName || "", text };
+  if (audio) {
+    const buf = await downloadMediaMessage(m, "buffer", {});
+    body.audio = buf.toString("base64");
+    body.mimetype = audio.mimetype || "audio/ogg";
+  }
+  await sock?.sendPresenceUpdate("composing", jid).catch(() => {});
+  const r = await fetch(WEBHOOK_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Webhook-Key": WEBHOOK_KEY },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!r.ok) {
+    logger.warn({ status: r.status }, "webhook refused the message");
+    return;
+  }
+  const out = await r.json();
+  if (!out.reply) {
+    logger.info({ from: jid, phone: body.phone, reason: out.reason }, "message not answered");
+    return;
+  }
+  await sock.sendMessage(jid, { text: String(out.reply) }, { quoted: m });
+  if (out.audio) {
+    await sock.sendMessage(jid, { audio: Buffer.from(out.audio, "base64"), mimetype: out.mimetype || "audio/mpeg" });
+  }
+}
+
 async function startSocket() {
   if (starting) return;
   starting = true;
@@ -66,6 +115,13 @@ async function startSocket() {
     });
 
     sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("messages.upsert", ({ messages, type }) => {
+      if (type !== "notify" || !WEBHOOK_URL) return;
+      for (const m of messages) {
+        handleIncoming(m).catch((err) => logger.error(err, "incoming message failed"));
+      }
+    });
 
     sock.ev.on("connection.update", (update) => {
       const { connection, lastDisconnect, qr } = update;

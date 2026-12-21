@@ -4,7 +4,7 @@ from sqlalchemy import func
 from typing import Optional
 
 from app.database import get_db
-from app.models.sale import Sale
+from app.models.sale import Sale, revenue_sql
 from app.models.purchase import PurchaseOrder
 from app.models.procurement import ProcOrder
 from app.models.expense import Expense
@@ -16,16 +16,11 @@ from app.utils.auth import get_current_user, get_business_user
 from app.routes.hr import _brand_branch_ids, _exclude_left_employees
 from app.routes.procurement import PURCHASED_STATUSES
 from app.utils.dates import apply_date_range
+from app.utils import units
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"], dependencies=[Depends(get_business_user)])
 
-SALE_AMOUNT = (
-    func.coalesce(Sale.physical_cash, 0) + func.coalesce(Sale.physical_knet, 0)
-    + func.coalesce(Sale.physical_link, 0) + func.coalesce(Sale.physical_wamd, 0)
-    + func.coalesce(Sale.physical_talabat, 0) + func.coalesce(Sale.physical_keeta, 0)
-    + func.coalesce(Sale.physical_jahez, 0) + func.coalesce(Sale.physical_other, 0)
-    + func.coalesce(Sale.physical_snoonu, 0) + func.coalesce(Sale.physical_website, 0)
-)
+SALE_AMOUNT = revenue_sql()
 
 
 def _transfers_by_branch(db: Session, date_from=None, date_to=None) -> dict[int, float]:
@@ -106,12 +101,17 @@ def dashboard(branch_id: Optional[int] = None, brand_id: Optional[int] = None,
         branch_data.append({
             "branch_id": b.id,
             "branch_name": b.name,
+            "branch_name_ar": b.name_ar or "",
+            "unit_type": b.unit_type,
+            "layer": units.layer_of(b.unit_type),
             "sales": round(sales_by_branch.get(b.id, 0), 3),
             "purchases": round(purchases_by_branch.get(b.id, 0), 3),
             "expenses": round(expenses_by_branch.get(b.id, 0), 3),
             "transfers": round(transfers_by_branch.get(b.id, 0), 3),
         })
 
+    branch_data.sort(key=lambda r: (r["layer"] != units.LAYER_SALES, units.UNIT_TYPES.index(r["unit_type"])
+                                    if r["unit_type"] in units.UNIT_TYPES else 99, r["branch_id"]))
     total_transfers = sum(b["transfers"] for b in branch_data)
 
     return {

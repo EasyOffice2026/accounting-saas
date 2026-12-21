@@ -9,9 +9,10 @@ from app.database import Base, engine, UPLOAD_DIR, SessionLocal
 from app.models import *  # noqa: F401,F403 — register all models
 from app.utils.auth import hash_password
 from app.utils.ledger_autosync import start_ledger_autosync
+from app.utils.pos_sync import start_pos_autosync
 from app.routes import auth, branches, sales, purchases, expenses, hr, dashboard
 from app.routes import cash, items, export, email, payment, transfers, whatsapp, users
-from app.routes import foodics, renewals, procurement, channels, proceeds, accounting
+from app.routes import foodics, pos, renewals, procurement, channels, proceeds, accounting, assistant, inventory
 from app.utils.auth import PurchaseScopeMiddleware
 import app.utils.month_scope  # noqa: F401 — registers the current-month query filter
 
@@ -50,11 +51,14 @@ app.include_router(transfers.router)
 app.include_router(whatsapp.router)
 app.include_router(users.router)
 app.include_router(foodics.router)
+app.include_router(pos.router)
 app.include_router(renewals.router)
 app.include_router(procurement.router)
 app.include_router(channels.router)
 app.include_router(proceeds.router)
 app.include_router(accounting.router)
+app.include_router(assistant.router)
+app.include_router(inventory.router)
 
 
 @app.get("/healthz")
@@ -88,6 +92,7 @@ def startup():
     Base.metadata.create_all(bind=engine)
     _migrate_columns()
     start_ledger_autosync()
+    start_pos_autosync()
     _seed_data()
     _sync_contract_expenses()
     _seed_renewals()
@@ -342,6 +347,9 @@ def _migrate_columns():
                     ) WHERE branch_id IS NULL AND brand_id IS NOT NULL
                 """))
                 conn.commit()
+            if "cost_branch_id" not in cols:
+                conn.execute(text("ALTER TABLE contracts ADD COLUMN cost_branch_id INTEGER REFERENCES branches(id)"))
+                conn.commit()
 
         if "expenses" in insp.get_table_names():
             cols = [c["name"] for c in insp.get_columns("expenses")]
@@ -353,6 +361,9 @@ def _migrate_columns():
                 conn.commit()
             if "salary_payment_id" not in cols:
                 conn.execute(text("ALTER TABLE expenses ADD COLUMN salary_payment_id INTEGER REFERENCES salary_payments(id)"))
+                conn.commit()
+            if "cost_branch_id" not in cols:
+                conn.execute(text("ALTER TABLE expenses ADD COLUMN cost_branch_id INTEGER REFERENCES branches(id)"))
                 conn.commit()
 
         # Payment channels (banks/cards): channel_id on every payment record
@@ -439,6 +450,43 @@ def _migrate_columns():
             if "expense_category_view" not in cols:
                 conn.execute(text("ALTER TABLE users ADD COLUMN expense_category_view BOOLEAN NOT NULL DEFAULT 0"))
                 conn.commit()
+            if "email" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN email TEXT"))
+                conn.commit()
+            if "whatsapp_phone" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN whatsapp_phone TEXT"))
+                conn.commit()
+
+        if "branches" in insp.get_table_names():
+            if "unit_type" not in [c["name"] for c in insp.get_columns("branches")]:
+                from app.utils.units import infer_unit_type
+                conn.execute(text("ALTER TABLE branches ADD COLUMN unit_type VARCHAR NOT NULL DEFAULT 'sales'"))
+                for bid, bname, ck in conn.execute(text("SELECT id, name, is_central_kitchen FROM branches")).fetchall():
+                    conn.execute(text("UPDATE branches SET unit_type = :t WHERE id = :i"),
+                                 {"t": infer_unit_type(bname, bool(ck)), "i": bid})
+                conn.commit()
+        for tbl in ("supplier_items", "transfer_items"):
+            if tbl in insp.get_table_names():
+                cols = [c["name"] for c in insp.get_columns(tbl)]
+                if "stock_item_id" not in cols:
+                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN stock_item_id INTEGER"))
+                if "stock_factor" not in cols:
+                    conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN stock_factor FLOAT"))
+                conn.commit()
+        if "pos_stock_pushes" in insp.get_table_names():
+            cols = [c["name"] for c in insp.get_columns("pos_stock_pushes")]
+            for col in ("path", "result"):
+                if col not in cols:
+                    conn.execute(text(f"ALTER TABLE pos_stock_pushes ADD COLUMN {col} TEXT"))
+            conn.commit()
+        if "pos_settings" in insp.get_table_names():
+            cols = [c["name"] for c in insp.get_columns("pos_settings")]
+            if "webhook_secret" not in cols:
+                conn.execute(text("ALTER TABLE pos_settings ADD COLUMN webhook_secret VARCHAR"))
+                conn.commit()
+            if "inventory_accounting" not in cols:
+                conn.execute(text("ALTER TABLE pos_settings ADD COLUMN inventory_accounting BOOLEAN NOT NULL DEFAULT 0"))
+                conn.commit()
 
         # Suppliers: add category_id
         if "suppliers" in insp.get_table_names():
@@ -452,6 +500,9 @@ def _migrate_columns():
 
         # Sales: add snoonu and cancelled columns
         if "sales" in insp.get_table_names():
+            if "delivery_charges" not in [c["name"] for c in insp.get_columns("sales")]:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN delivery_charges TEXT"))
+                conn.commit()
             cols = [c["name"] for c in insp.get_columns("sales")]
             if "foodics_snoonu" not in cols:
                 conn.execute(text("ALTER TABLE sales ADD COLUMN foodics_snoonu FLOAT DEFAULT 0"))
@@ -533,6 +584,7 @@ def _migrate_columns():
 def _seed_data():
     from app.database import SessionLocal
     from app.models.branch import Branch
+    from app.utils.units import infer_unit_type
     from app.models.user import User
     from app.models.expense import ExpenseCategory
 
@@ -541,7 +593,7 @@ def _seed_data():
         if db.query(Branch).count() > 0:
             # Add Administration branch if missing
             if not db.query(Branch).filter(Branch.name == "Administration").first():
-                db.add(Branch(name="Administration", name_ar="الإدارة", is_central_kitchen=False))
+                db.add(Branch(name="Administration", name_ar="الإدارة", is_central_kitchen=False, unit_type="administration"))
                 db.commit()
             return
 
@@ -555,7 +607,7 @@ def _seed_data():
         ]
         branches = []
         for name, name_ar, is_ck in branch_data:
-            b = Branch(name=name, name_ar=name_ar, is_central_kitchen=is_ck)
+            b = Branch(name=name, name_ar=name_ar, is_central_kitchen=is_ck, unit_type=infer_unit_type(name, is_ck))
             db.add(b)
             branches.append(b)
         db.commit()

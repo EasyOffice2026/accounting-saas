@@ -1112,7 +1112,6 @@ export default {
   form_start_after_leave: "Returning after leave",
   form_blank_hint: "Filled from the employee record. Fields left empty print as blank lines to fill by hand.",
   form_download_pdf: "Download PDF",
-||||||| a33b213
   pos: "POS",
   pos_integration: "POS",
   pos_integration_desc: "The POS gives the system figures for each branch's day. Branches still enter their physical figures, and accounting posts from those.",

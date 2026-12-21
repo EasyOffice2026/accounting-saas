@@ -64,7 +64,7 @@ function ProtectedRoutes() {
         <Route path="/hr" element={isPurchase ? <Navigate to="/" /> : <HRPage />} />
         <Route path="/renewals" element={isPurchase ? <Navigate to="/" /> : <RenewalsPage />} />
         <Route path="/cash" element={<CashPage />} />
-        <Route path="/transfers" element={restricted ? <Navigate to="/" /> : <TransfersPage />} />
+        <Route path="/transfers" element={restricted && !(isHrOfficer && (user?.allowed_tabs || []).includes("transfers")) ? <Navigate to="/" /> : <TransfersPage />} />
         <Route path="/inventory" element={restricted ? <Navigate to="/" /> : <InventoryPage />} />
         <Route path="/contracts" element={restricted ? <Navigate to="/" /> : <ContractsPage />} />
         <Route path="/accounting" element={user?.accounting ? <AccountingPage /> : <Navigate to="/" />} />

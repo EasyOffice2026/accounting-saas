@@ -108,7 +108,8 @@ export default function TransfersPage() {
       `product_consumption.${fmt === "excel" ? "xlsx" : "pdf"}`);
   };
 
-  const isOwnerManager = user?.role === "owner" || user?.role === "manager" || user?.role === "accountant";
+  const isOwnerManager = user?.role === "owner" || user?.role === "manager" || user?.role === "accountant"
+    || (user?.role === "hr_officer" && (user.allowed_tabs || []).includes("transfers"));
   const isStaff = user?.role === "staff";
   const readOnly = !!user?.read_only && !(user.editable_tabs || []).includes("transfers");
   const isCentralKitchen = branches.find(b => b.id === user?.branch_id)?.is_central_kitchen || false;

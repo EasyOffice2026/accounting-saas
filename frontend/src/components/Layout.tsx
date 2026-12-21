@@ -12,7 +12,7 @@ import {
 import { useState } from "react";
 
 const PERSONNEL_NAV = ["dashboard", "renewals", "hr", "cash_management", "expenses"];
-const HR_OFFICER_NAV = [...PERSONNEL_NAV, "purchases"];
+const HR_OFFICER_NAV = [...PERSONNEL_NAV, "purchases", "internal_transfer"];
 const PURCHASE_NAV = ["dashboard", "procurement", "cash_management"];
 
 const POS_ITEM = { path: "#pos", icon: MonitorSmartphone, key: "pos" };

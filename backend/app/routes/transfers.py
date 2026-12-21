@@ -14,8 +14,14 @@ from app.utils import units
 from app.routes.hr import _brand_branch_ids
 from app.routes.export import _respond
 
+def _full_access(user: User) -> bool:
+    """Owner/manager/accountant, or an HR Officer given the Internal Transfer tab, have every transfer privilege."""
+    return user.role in ("owner", "manager", "accountant") or (
+        user.role == "hr_officer" and "transfers" in (user.get_allowed_tabs() or []))
+
+
 def _no_hr_officer(user: User = Depends(get_current_user)):
-    if user.role == "hr_officer":
+    if user.role == "hr_officer" and not _full_access(user):
         raise HTTPException(403, "Not available for this role")
 
 
@@ -40,7 +46,7 @@ def _is_store(db: Session, user: User) -> bool:
 
 def _require_item_manager(user: User, db: Session, category: str, item: Optional[TransferItem] = None):
     """Owner/manager/accountant manage all items; a Store login manages packaging items only."""
-    if user.role in ("owner", "manager", "accountant"):
+    if _full_access(user):
         return
     if category == "packaging" and (item is None or item.category == "packaging") and _is_store(db, user):
         return
@@ -88,7 +94,7 @@ def update_transfer_item(
 @router.delete("/items/{item_id}")
 def delete_transfer_item(item_id: int, db: Session = Depends(get_db),
                          user: User = Depends(get_current_user)):
-    if user.role not in ("owner", "manager", "accountant"):
+    if not _full_access(user):
         raise HTTPException(403, "Only owner/manager can manage transfer items")
     item = db.query(TransferItem).filter(TransferItem.id == item_id).first()
     if not item:

@@ -4,7 +4,7 @@ import { apiGet, apiPost, apiDownload, apiFetch } from "../contexts/api";
 import { useAuth } from "../contexts/AuthContext";
 import { useBrand } from "../contexts/BrandContext";
 
-interface Branch { id: number; name: string; name_ar?: string; is_central_kitchen: boolean; brand_id?: number | null; }
+interface Branch { id: number; name: string; name_ar?: string; is_central_kitchen: boolean; brand_id?: number | null; unit_type?: string; }
 interface TItem { id: number; name: string; name_ar: string; unit: string; unit_price: number; opening_stock: number; category: string; }
 interface OrderLine {
   id: number; item_id: number; item_name: string; item_name_ar: string | null;
@@ -112,7 +112,12 @@ export default function TransfersPage() {
   const isStaff = user?.role === "staff";
   const readOnly = !!user?.read_only && !(user.editable_tabs || []).includes("transfers");
   const isCentralKitchen = branches.find(b => b.id === user?.branch_id)?.is_central_kitchen || false;
-  const canManageItems = isOwnerManager;
+  // A Store login sends packaging to the branches and keeps the packaging item list and prices
+  const isStore = isStaff && branches.find(b => b.id === user?.branch_id)?.unit_type === "central_store";
+  const canManageItems = isOwnerManager || isStore;
+  useEffect(() => {
+    if (isStore) { setItemCategory("packaging"); setRequestCategory("packaging"); }
+  }, [isStore]);
   // Branches for each brand selector (branches with no brand, e.g. Central Kitchen, are always shown)
   const fromBranches = branches.filter(b => !fromBrandId || b.brand_id === Number(fromBrandId) || b.brand_id == null);
   const toBranches = branches.filter(b => !toBrandId || b.brand_id === Number(toBrandId) || b.brand_id == null);
@@ -193,7 +198,8 @@ export default function TransfersPage() {
     if (!window.confirm(t("confirm_submit_request"))) return;
     const fd = new FormData(e.currentTarget);
     fd.append("items", JSON.stringify(selectedItems));
-    if (user?.branch_id) fd.set("requesting_branch_id", String(user.branch_id));
+    if (isStore && user?.branch_id) fd.set("source_branch_id", String(user.branch_id));
+    else if (user?.branch_id) fd.set("requesting_branch_id", String(user.branch_id));
     setSubmitting(true);
     try {
       if (editingOrder) {
@@ -313,7 +319,7 @@ export default function TransfersPage() {
       {tab === "items" && (
         <>
           {/* Category selector */}
-          <div className="flex gap-2 mb-4">
+          <div className={`flex gap-2 mb-4 ${isStore ? "hidden" : ""}`}>
             <button onClick={() => setItemCategory("food")}
               className={`px-4 py-2 rounded-lg text-sm font-medium ${itemCategory === "food" ? "bg-emerald-600 text-white" : "bg-gray-200 text-gray-700"}`}>
               {t("food_items")}
@@ -348,8 +354,8 @@ export default function TransfersPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("category")}</label>
-                  <select name="category" defaultValue={editItem?.category || itemCategory} className="w-full px-3 py-2 border rounded-lg text-sm">
-                    <option value="food">{t("food_items")}</option>
+                  <select name="category" defaultValue={isStore ? "packaging" : editItem?.category || itemCategory} className="w-full px-3 py-2 border rounded-lg text-sm">
+                    {!isStore && <option value="food">{t("food_items")}</option>}
                     <option value="packaging">{t("packaging_items")}</option>
                   </select>
                 </div>
@@ -425,6 +431,15 @@ export default function TransfersPage() {
             <form key={editingOrder?.id ?? "new"} onSubmit={handleRequestSubmit} className="bg-white p-6 rounded-xl shadow-sm border mb-4 space-y-4">
               <h3 className="font-semibold">{editingOrder ? `${t("edit")} #${editingOrder.id}` : t("new_request")}</h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {isStore ? (
+                  <div className="md:col-span-2">
+                    <label className="block text-sm font-medium mb-1">{t("source_branch")}</label>
+                    <input type="hidden" name="source_branch_id" value={user?.branch_id ?? ""} />
+                    <div className="w-full px-3 py-2 border rounded-lg text-sm bg-gray-50">
+                      {(() => { const b = branches.find(x => x.id === user?.branch_id); return b ? (i18n.language === "ar" && b.name_ar ? b.name_ar : b.name) : ""; })()}
+                    </div>
+                  </div>
+                ) : (<>
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("from_brand")}</label>
                   <select value={fromBrandId}
@@ -451,6 +466,7 @@ export default function TransfersPage() {
                     )}
                   </select>
                 </div>
+                </>)}
                 <div>
                   <label className="block text-sm font-medium mb-1">{t("date")}</label>
                   <input type="date" name="order_date" required defaultValue={editingOrder ? editingOrder.date : new Date().toISOString().slice(0, 10)}
@@ -458,7 +474,7 @@ export default function TransfersPage() {
                 </div>
               </div>
 
-              {user?.branch_id ? (
+              {user?.branch_id && !isStore ? (
                 <input type="hidden" name="requesting_branch_id" value={user.branch_id} />
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -494,7 +510,7 @@ export default function TransfersPage() {
               <div>
                 <label className="text-sm font-medium mb-2 block">{t("select_items")}</label>
                 {/* Category selector */}
-                <div className="flex gap-2 mb-3">
+                <div className={`flex gap-2 mb-3 ${isStore ? "hidden" : ""}`}>
                   <button type="button" onClick={() => setRequestCategory("food")}
                     className={`px-3 py-1.5 rounded text-xs font-medium ${requestCategory === "food" ? "bg-emerald-600 text-white" : "bg-gray-200 text-gray-700"}`}>
                     {t("food_items")}

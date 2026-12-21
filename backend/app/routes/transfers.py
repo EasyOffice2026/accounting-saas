@@ -10,6 +10,7 @@ from app.models.transfer import TransferItem, TransferOrder, TransferOrderLine
 from app.models.branch import Branch
 from app.models.user import User
 from app.utils.auth import get_current_user
+from app.utils import units
 from app.routes.hr import _brand_branch_ids
 from app.routes.export import _respond
 
@@ -30,9 +31,20 @@ def list_transfer_items(db: Session = Depends(get_db), _=Depends(get_current_use
     return db.query(TransferItem).filter(TransferItem.is_active == True).order_by(*ITEM_ORDER).all()
 
 
-def _require_item_manager(user: User):
-    if user.role not in ("owner", "manager", "accountant"):
-        raise HTTPException(403, "Only owner/manager/accountant can manage transfer items")
+def _is_store(db: Session, user: User) -> bool:
+    if user.role != "staff" or not user.branch_id:
+        return False
+    branch = db.get(Branch, user.branch_id)
+    return bool(branch and branch.unit_type == units.CENTRAL_STORE)
+
+
+def _require_item_manager(user: User, db: Session, category: str, item: Optional[TransferItem] = None):
+    """Owner/manager/accountant manage all items; a Store login manages packaging items only."""
+    if user.role in ("owner", "manager", "accountant"):
+        return
+    if category == "packaging" and (item is None or item.category == "packaging") and _is_store(db, user):
+        return
+    raise HTTPException(403, "Only owner/manager/accountant can manage transfer items")
 
 
 @router.post("/items")
@@ -42,7 +54,7 @@ def create_transfer_item(
     category: str = Form("food"),
     db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):
-    _require_item_manager(user)
+    _require_item_manager(user, db, category)
     item = TransferItem(name=name, name_ar=name_ar or None, unit=unit, unit_price=unit_price, opening_stock=opening_stock, category=category)
     db.add(item)
     db.commit()
@@ -58,10 +70,10 @@ def update_transfer_item(
     category: str = Form("food"),
     db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ):
-    _require_item_manager(user)
     item = db.query(TransferItem).filter(TransferItem.id == item_id).first()
     if not item:
         raise HTTPException(404, "Item not found")
+    _require_item_manager(user, db, category, item)
     item.name = name
     item.name_ar = name_ar or None
     item.unit = unit

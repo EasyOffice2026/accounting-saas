@@ -153,3 +153,32 @@ def test_delivery_charges_are_delivery_income_of_the_branch(db):
     assert b[("1150-03", "POS sales awaiting daily closing - Al Jahra")] == 5.3
     jahra = income_statement_data(db, 1, None, None, 3)
     assert jahra["total_revenue"] == 5.3
+
+
+def test_salary_by_bank_transfer_leaves_bank_on_paid_date(db):
+    from app.models.hr import Employee, SalaryPayment
+    from app.routes.hr import _sync_salary_expense
+
+    db.add(Branch(id=14, name="HR Office - Mudawwarah", brand_id=1, unit_type="hr_office"))
+    db.add(Employee(id=1, name="Javed", branch_id=3))
+    sp = SalaryPayment(id=1, employee_id=1, branch_id=3, month="2026-12", net_salary=85, status="paid",
+                       payment_method="bank_transfer", paid_date=date(2027, 1, 5))
+    db.add(sp)
+    db.commit()
+    _sync_salary_expense(db, sp)
+    db.commit()
+    sync_ledger(db)
+
+    rows = {
+        (j.source_key, j.date): {
+            (a.code, l.debit - l.credit)
+            for l, a in db.query(AccJournalLine, AccAccount)
+            .join(AccAccount, AccAccount.id == AccJournalLine.account_id)
+            .filter(AccJournalLine.journal_id == j.id)
+        }
+        for j in db.query(AccJournal).filter(AccJournal.is_active.is_(True), AccJournal.source == "salary")
+    }
+    assert rows[("salary:1", date(2026, 12, 31))] == {("6110-03", 85), ("2130", -85)}
+    pay = rows[("salary_pay:1", date(2027, 1, 5))]
+    assert ("2130", 85) in pay and len(pay) == 2
+    assert not any(code.startswith("1110") for code, _ in pay)

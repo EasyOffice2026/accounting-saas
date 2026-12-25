@@ -32,6 +32,7 @@ const T: Record<string, [string, string]> = {
   fc: ["Food cost %", "نسبة تكلفة الطعام"], no_recipe: ["No recipe in POS", "لا توجد وصفة في نقاط البيع"],
   from: ["From", "من"], to: ["To", "إلى"], show: ["Show", "عرض"], sold: ["Sold (recipe)", "مباع (وصفة)"],
   in_prod: ["Used in production", "مستخدم في الإنتاج"], waste: ["Waste", "هدر"], count: ["Count diff.", "فرق الجرد"],
+  need_name: ["Enter the item name (English or Arabic)", "أدخل اسم الصنف (بالعربية أو الإنجليزية)"], pos_not_sent: ["Saved, but not sent to the POS yet; press Sync to POS", "تم الحفظ لكن لم يُرسل إلى نقاط البيع بعد؛ اضغط مزامنة مع نقاط البيع"],
   movements: ["Stock movements", "حركة المخزون"], all_units: ["All units", "كل الوحدات"], all_items: ["All items", "كل الأصناف"], all_moves: ["All movements", "كل الحركات"],
   mv_note: ["The same records as POS → Inventory → Movements, read live from the POS. Value = quantity × the cost it moved at.", "نفس سجلات نقاط البيع ← المخزون ← الحركات، تُقرأ مباشرة من نقاط البيع. القيمة = الكمية × التكلفة وقت الحركة."],
   mv_lines: ["Movements", "عدد الحركات"], mv_value_in: ["Value in", "قيمة الوارد"], mv_value_out: ["Value out", "قيمة الصادر"], mv_net: ["Net change", "صافي التغير"],
@@ -111,7 +112,7 @@ function ItemsTab({ t, items, run, loadItems }: Ctx) {
   const field = (o: typeof blank, set: (v: typeof blank) => void) => (
     <>
       <input className={`${input} w-20`} placeholder={t("code")} value={o.code} onChange={(e) => set({ ...o, code: e.target.value })} />
-      <input className={input} placeholder={t("name")} value={o.name} onChange={(e) => set({ ...o, name: e.target.value })} />
+      <input className={input} placeholder={`${t("name")} *`} value={o.name} onChange={(e) => set({ ...o, name: e.target.value })} />
       <input className={input} placeholder={t("name_ar")} dir="rtl" value={o.name_ar} onChange={(e) => set({ ...o, name_ar: e.target.value })} />
       <select className={input} value={o.kind} onChange={(e) => set({ ...o, kind: e.target.value })}>{["raw", "semi"].map((k) => <option key={k} value={k}>{t(k)}</option>)}</select>
       <select className={input} value={o.category} onChange={(e) => set({ ...o, category: e.target.value })}>{["food", "beverage", "packaging"].map((k) => <option key={k} value={k}>{t(k)}</option>)}</select>
@@ -122,7 +123,13 @@ function ItemsTab({ t, items, run, loadItems }: Ctx) {
     <div>
       <div className="flex flex-wrap gap-2 mb-4 items-center">
         {field(f, setF)}
-        <button className={btn} disabled={!f.name} onClick={() => run(async () => { await send("/api/inventory/items", f); setF(blank); await loadItems(); })}>{t("add")}</button>
+        <button className={btn} onClick={() => run(async () => {
+          const name = f.name.trim() || f.name_ar.trim();
+          if (!name) throw new Error(t("need_name"));
+          const r = await send("/api/inventory/items", { ...f, name, name_ar: f.name_ar.trim() || name });
+          setF(blank); await loadItems();
+          if (r.pos_error) throw new Error(`${t("pos_not_sent")}: ${r.pos_error}`);
+        })}>{t("add")}</button>
         <button className="px-3 py-1 rounded bg-gray-100 text-sm" onClick={() => run(async () => { const r = await send("/api/inventory/items/sync", {}); if (r.error) throw new Error(r.error); await loadItems(); })}>{t("sync")}</button>
       </div>
       <table className="w-full text-sm">

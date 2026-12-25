@@ -32,6 +32,16 @@ const T: Record<string, [string, string]> = {
   fc: ["Food cost %", "نسبة تكلفة الطعام"], no_recipe: ["No recipe in POS", "لا توجد وصفة في نقاط البيع"],
   from: ["From", "من"], to: ["To", "إلى"], show: ["Show", "عرض"], sold: ["Sold (recipe)", "مباع (وصفة)"],
   in_prod: ["Used in production", "مستخدم في الإنتاج"], waste: ["Waste", "هدر"], count: ["Count diff.", "فرق الجرد"],
+  cost_brand: ["Costs for", "التكلفة حسب"], cost_hint: ["Average cost in the POS today", "متوسط التكلفة في نقاط البيع اليوم"],
+  new_recipe: ["New batch recipe", "وصفة دفعة جديدة"], edit_recipe: ["Edit recipe", "تعديل الوصفة"], clear: ["Clear", "مسح"],
+  notes: ["Method / notes", "طريقة التحضير / ملاحظات"], notes_hint: ["e.g. blend 5 min, keep chilled 3 days", "مثال: يخلط 5 دقائق، يحفظ مبرداً 3 أيام"],
+  qty_batch: ["Qty per batch", "الكمية للدفعة"], line_cost: ["Line cost", "تكلفة السطر"], remove: ["Remove", "حذف"],
+  batch_cost: ["Batch cost", "تكلفة الدفعة"], cost_per: ["Cost per", "التكلفة لكل"], cost_unit: ["Cost per unit", "تكلفة الوحدة"],
+  yield_batch: ["Batch yield", "إنتاج الدفعة"], ingredients: ["Ingredients", "المكونات"], per_unit: ["Per 1", "لكل 1"],
+  edit: ["Edit", "تعديل"], delete: ["Delete", "حذف"], confirm_delete: ["Delete this recipe?", "حذف هذه الوصفة؟"], search: ["Search", "بحث"],
+  missing: ["Semi-processed items without a recipe", "أصناف نصف مصنعة بدون وصفة"], no_recipes: ["No batch recipes yet", "لا توجد وصفات دفعات بعد"],
+  no_semi: ["Add semi-processed items in the Item master first.", "أضف الأصناف نصف المصنعة في قائمة الأصناف أولاً."],
+  no_cost: ["Some ingredients have no cost yet in the POS (no purchases or opening stock), so the total isn't shown.", "بعض المكونات ليس لها تكلفة بعد في نقاط البيع (لا مشتريات أو مخزون افتتاحي)، لذلك لا يظهر الإجمالي."],
   actual: ["Actual", "الفعلي"], variance: ["Variance", "الفرق"], recipe_hint: ["Dish recipes are edited in the POS (Menu → item → Recipe). Semi-processed items appear there as ingredients.", "وصفات الأطباق تُعدّل في نقاط البيع (القائمة ← الصنف ← الوصفة). الأصناف نصف المصنعة تظهر هناك كمكونات."],
 };
 const input = "border rounded px-2 py-1 text-sm";
@@ -179,33 +189,149 @@ function LinesEditor({ t, items, lines, setLines, withCost }: Ctx & { lines: Lin
 }
 
 function RecipesTab(ctx: Ctx) {
-  const { t, items, itemName, run } = ctx;
+  const { t, ar, items, brands, run } = ctx;
+  const blank = { stock_item_id: 0, batch_qty: 0, notes: "", lines: [] as Line[] };
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [f, setF] = useState<{ stock_item_id: number; batch_qty: number; lines: Line[] }>({ stock_item_id: 0, batch_qty: 0, lines: [] });
+  const [f, setF] = useState(blank);
+  const [picked, setBrand] = useState(0);
+  const [costs, setCosts] = useState<Record<number, number>>({});
+  const [open, setOpen] = useState<number | null>(null);
+  const [q, setQ] = useState("");
+  const brand = picked || brands[0]?.id || 0;
   const load = () => apiGet("/api/inventory/recipes").then(setRecipes);
   useEffect(() => { load(); }, []);
+  useEffect(() => { if (brand) apiGet(`/api/inventory/item-costs?brand_id=${brand}`).then(setCosts).catch(() => setCosts({})); }, [brand]);
+  const item = (id: number) => items.find((i) => i.id === id);
+  const nm = (id: number) => { const i = item(id); return i ? (ar ? i.name_ar || i.name : i.name) : "?"; };
+  const uc = (id: number) => costs[id] ?? null;
+  const lineCost = (l: Line) => (uc(l.stock_item_id) == null ? null : l.quantity * (uc(l.stock_item_id) as number));
+  const total = (lines: Line[]) => { const c = lines.map(lineCost); return c.some((x) => x == null) ? null : c.reduce<number>((a, b) => a + (b as number), 0); };
+  const semi = items.filter((i) => i.kind === "semi");
+  const missing = semi.filter((i) => !recipes.some((r) => r.stock_item_id === i.id));
+  const editing = recipes.find((r) => r.stock_item_id === f.stock_item_id);
+  const valid = f.lines.filter((l) => l.stock_item_id && l.quantity > 0);
+  const fTotal = total(valid);
+  const outUnit = item(f.stock_item_id)?.unit || "";
+  const th = "text-start p-2 font-medium";
+  const shown = recipes.filter((r) => !q || nm(r.stock_item_id).toLowerCase().includes(q.toLowerCase()) || (item(r.stock_item_id)?.code || "").toLowerCase().includes(q.toLowerCase()));
+  const edit = (r: Recipe) => { setF({ stock_item_id: r.stock_item_id, batch_qty: r.batch_qty, notes: r.notes || "", lines: r.lines.map((l) => ({ ...l })) }); window.scrollTo({ top: 0, behavior: "smooth" }); };
   return (
-    <div className="grid md:grid-cols-2 gap-6">
-      <div className="space-y-3">
-        <select className={input} value={f.stock_item_id || ""} onChange={(e) => {
-          const id = Number(e.target.value); const r = recipes.find((x) => x.stock_item_id === id);
-          setF(r ? { stock_item_id: id, batch_qty: r.batch_qty, lines: r.lines } : { ...f, stock_item_id: id });
-        }}>
-          <option value="">{t("output")}</option>{items.filter((i) => i.kind === "semi").map((i) => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}
-        </select>
-        <div className="flex items-center gap-2 text-sm">{t("makes")} <input className={`${input} w-28`} type="number" step="0.001" value={f.batch_qty || ""} onChange={(e) => setF({ ...f, batch_qty: Number(e.target.value) })} /> {items.find((i) => i.id === f.stock_item_id)?.unit}</div>
-        <LinesEditor {...ctx} lines={f.lines} setLines={(lines) => setF({ ...f, lines })} />
-        <button className={btn} disabled={!f.stock_item_id || !f.batch_qty} onClick={() => run(async () => {
-          await send("/api/inventory/recipes", { stock_item_id: String(f.stock_item_id), batch_qty: String(f.batch_qty), lines: JSON.stringify(f.lines.filter((l) => l.stock_item_id && l.quantity > 0)) });
-          await load(); await ctx.loadItems();
-        })}>{t("save")}</button>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-gray-500">{t("cost_brand")}</span><BrandPick ar={ar} brands={brands} value={brand} set={setBrand} />
+        <span className="text-gray-400">{t("cost_hint")}</span>
       </div>
-      <div className="space-y-3">{recipes.map((r) => (
-        <div key={r.id} className="border rounded p-3 text-sm">
-          <div className="font-medium">{itemName(r.stock_item_id)} — {t("makes")} {r.batch_qty}</div>
-          <ul className="text-gray-600">{r.lines.map((l, n) => <li key={n}>{itemName(l.stock_item_id)}: {l.quantity}</li>)}</ul>
+
+      <section className="border rounded-lg">
+        <div className="flex items-center justify-between px-4 py-3 border-b bg-gray-50 rounded-t-lg">
+          <h2 className="font-semibold">{editing ? `${t("edit_recipe")}: ${nm(f.stock_item_id)}` : t("new_recipe")}</h2>
+          {(f.stock_item_id || f.lines.length > 0) && <button className="text-sm text-gray-600 hover:underline" onClick={() => setF(blank)}>{t("clear")}</button>}
         </div>
-      ))}</div>
+        <div className="p-4 space-y-4">
+          <div className="grid sm:grid-cols-3 gap-3">
+            <label className="text-sm space-y-1"><div className="text-gray-500">{t("output")}</div>
+              <select className={`${input} w-full`} value={f.stock_item_id || ""} onChange={(e) => {
+                const id = Number(e.target.value); const r = recipes.find((x) => x.stock_item_id === id);
+                setF(r ? { stock_item_id: id, batch_qty: r.batch_qty, notes: r.notes || "", lines: r.lines.map((l) => ({ ...l })) } : { ...f, stock_item_id: id });
+              }}>
+                <option value="">—</option>{semi.map((i) => <option key={i.id} value={i.id}>{i.code ? `${i.code} · ` : ""}{ar ? i.name_ar || i.name : i.name} ({i.unit}){i.has_recipe ? " ✓" : ""}</option>)}
+              </select>
+            </label>
+            <label className="text-sm space-y-1"><div className="text-gray-500">{t("makes")}</div>
+              <div className="flex items-center gap-2"><input className={`${input} w-full`} type="number" step="0.001" min="0" value={f.batch_qty || ""} onChange={(e) => setF({ ...f, batch_qty: Number(e.target.value) })} /><span className="text-gray-500">{outUnit}</span></div>
+            </label>
+            <label className="text-sm space-y-1"><div className="text-gray-500">{t("notes")}</div>
+              <input className={`${input} w-full`} value={f.notes} placeholder={t("notes_hint")} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+            </label>
+          </div>
+          {semi.length === 0 && <div className="text-sm text-amber-700 bg-amber-50 rounded p-2">{t("no_semi")}</div>}
+          <table className="w-full text-sm">
+            <thead><tr className="text-gray-500 border-b"><th className={`${th} w-8`}>#</th><th className={th}>{t("ingredient")}</th><th className={th}>{t("unit")}</th>
+              <th className={`${th} text-end`}>{t("qty_batch")}</th><th className={`${th} text-end`}>{t("unit_cost")}</th><th className={`${th} text-end`}>{t("line_cost")}</th><th className={`${th} text-end`}>%</th><th className="w-8" /></tr></thead>
+            <tbody>{f.lines.map((ln, n) => {
+              const lc = ln.stock_item_id && ln.quantity ? lineCost(ln) : null;
+              return (
+                <tr key={n} className="border-b">
+                  <td className="p-2 text-gray-400">{n + 1}</td>
+                  <td className="p-2"><select className={`${input} w-full`} value={ln.stock_item_id || ""} onChange={(e) => setF({ ...f, lines: f.lines.map((x, i) => (i === n ? { ...x, stock_item_id: Number(e.target.value) } : x)) })}>
+                    <option value="">{t("ingredient")}</option>{items.filter((i) => i.is_active && i.id !== f.stock_item_id).map((i) => <option key={i.id} value={i.id}>{i.code ? `${i.code} · ` : ""}{ar ? i.name_ar || i.name : i.name}</option>)}
+                  </select></td>
+                  <td className="p-2 text-gray-500">{item(ln.stock_item_id)?.unit || ""}</td>
+                  <td className="p-2 text-end"><input className={`${input} w-28 text-end`} type="number" step="0.001" min="0" value={ln.quantity || ""} onChange={(e) => setF({ ...f, lines: f.lines.map((x, i) => (i === n ? { ...x, quantity: Number(e.target.value) } : x)) })} /></td>
+                  <td className="p-2 text-end tabular-nums">{ln.stock_item_id ? f3(uc(ln.stock_item_id)) : ""}</td>
+                  <td className="p-2 text-end tabular-nums">{f3(lc)}</td>
+                  <td className="p-2 text-end tabular-nums text-gray-500">{lc != null && fTotal ? `${((lc / fTotal) * 100).toFixed(1)}%` : ""}</td>
+                  <td className="p-2 text-end"><button className="text-red-600" title={t("remove")} onClick={() => setF({ ...f, lines: f.lines.filter((_, i) => i !== n) })}>×</button></td>
+                </tr>
+              );
+            })}</tbody>
+            <tfoot>
+              <tr><td colSpan={8} className="p-2"><button className="text-blue-600 text-sm" onClick={() => setF({ ...f, lines: [...f.lines, { stock_item_id: 0, quantity: 0 }] })}>+ {t("add_line")}</button></td></tr>
+              <tr className="font-semibold border-t"><td colSpan={5} className="p-2 text-end">{t("batch_cost")}</td><td className="p-2 text-end tabular-nums">{valid.length ? f3(fTotal) : "—"}</td><td colSpan={2} /></tr>
+              <tr className="font-semibold"><td colSpan={5} className="p-2 text-end">{t("cost_per")} {outUnit}</td><td className="p-2 text-end tabular-nums">{fTotal != null && f.batch_qty ? f3(fTotal / f.batch_qty) : "—"}</td><td colSpan={2} /></tr>
+            </tfoot>
+          </table>
+          {valid.some((l) => uc(l.stock_item_id) == null) && <div className="text-xs text-amber-700">{t("no_cost")}</div>}
+          <div className="flex gap-2">
+            <button className={btn} disabled={!f.stock_item_id || !f.batch_qty || !valid.length} onClick={() => run(async () => {
+              await send("/api/inventory/recipes", { stock_item_id: String(f.stock_item_id), batch_qty: String(f.batch_qty), notes: f.notes, lines: JSON.stringify(valid) });
+              await load(); await ctx.loadItems(); setF(blank);
+            })}>{t("save")}</button>
+          </div>
+        </div>
+      </section>
+
+      <section className="border rounded-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b bg-gray-50 rounded-t-lg">
+          <h2 className="font-semibold">{t("recipes")} <span className="text-gray-400 font-normal">({recipes.length})</span></h2>
+          <input className={input} placeholder={t("search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        {missing.length > 0 && <div className="mx-4 mt-3 text-sm text-amber-800 bg-amber-50 rounded p-2">{t("missing")}: {missing.map((i) => ar ? i.name_ar || i.name : i.name).join("، ")}</div>}
+        <table className="w-full text-sm">
+          <thead><tr className="text-gray-500 border-b">
+            <th className={th}>{t("code")}</th><th className={th}>{t("output")}</th><th className={`${th} text-end`}>{t("yield_batch")}</th><th className={`${th} text-end`}>{t("ingredients")}</th>
+            <th className={`${th} text-end`}>{t("batch_cost")}</th><th className={`${th} text-end`}>{t("cost_unit")}</th><th className={th}>{t("notes")}</th><th className={th} />
+          </tr></thead>
+          <tbody>{shown.map((r) => {
+            const it = item(r.stock_item_id); const tot = total(r.lines);
+            return (
+              <Fragment key={r.id}>
+                <tr className="border-b hover:bg-gray-50 cursor-pointer" onClick={() => setOpen(open === r.id ? null : r.id)}>
+                  <td className="p-2 text-gray-500">{it?.code || "—"}</td>
+                  <td className="p-2 font-medium">{open === r.id ? "▾" : "▸"} {nm(r.stock_item_id)}</td>
+                  <td className="p-2 text-end tabular-nums">{f3(r.batch_qty)} {it?.unit}</td>
+                  <td className="p-2 text-end">{r.lines.length}</td>
+                  <td className="p-2 text-end tabular-nums">{f3(tot)}</td>
+                  <td className="p-2 text-end tabular-nums">{tot != null ? `${f3(tot / r.batch_qty)} / ${it?.unit}` : "—"}</td>
+                  <td className="p-2 text-gray-500 max-w-xs truncate">{r.notes}</td>
+                  <td className="p-2 text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                    <button className="text-blue-600 hover:underline me-3" onClick={() => edit(r)}>{t("edit")}</button>
+                    <button className="text-red-600 hover:underline" onClick={() => { if (confirm(t("confirm_delete"))) run(async () => { await send(`/api/inventory/recipes/${r.id}`, {}, "DELETE"); await load(); await ctx.loadItems(); }); }}>{t("delete")}</button>
+                  </td>
+                </tr>
+                {open === r.id && (
+                  <tr className="border-b bg-gray-50"><td colSpan={8} className="p-3">
+                    <table className="w-full text-xs">
+                      <thead><tr className="text-gray-500"><th className={th}>{t("ingredient")}</th><th className={`${th} text-end`}>{t("qty_batch")}</th><th className={`${th} text-end`}>{t("per_unit")} {it?.unit}</th><th className={`${th} text-end`}>{t("unit_cost")}</th><th className={`${th} text-end`}>{t("line_cost")}</th><th className={`${th} text-end`}>%</th></tr></thead>
+                      <tbody>{r.lines.map((l, n) => { const lc = lineCost(l); return (
+                        <tr key={n} className="border-t">
+                          <td className="p-2">{nm(l.stock_item_id)}</td>
+                          <td className="p-2 text-end tabular-nums">{f3(l.quantity)} {item(l.stock_item_id)?.unit}</td>
+                          <td className="p-2 text-end tabular-nums">{f3(l.quantity / r.batch_qty)} {item(l.stock_item_id)?.unit}</td>
+                          <td className="p-2 text-end tabular-nums">{f3(uc(l.stock_item_id))}</td>
+                          <td className="p-2 text-end tabular-nums">{f3(lc)}</td>
+                          <td className="p-2 text-end tabular-nums">{lc != null && tot ? `${((lc / tot) * 100).toFixed(1)}%` : "—"}</td>
+                        </tr>); })}</tbody>
+                    </table>
+                  </td></tr>
+                )}
+              </Fragment>
+            );
+          })}
+          {shown.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-gray-400">{t("no_recipes")}</td></tr>}
+          </tbody>
+        </table>
+      </section>
     </div>
   );
 }

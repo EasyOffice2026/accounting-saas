@@ -203,6 +203,20 @@ def save_recipe(stock_item_id: int = Form(...), batch_qty: float = Form(...), no
     return recipe_out(db, r)
 
 
+@router.get("/item-costs")
+def item_costs(brand_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """Each item master entry's average cost in the POS for one brand, per item unit."""
+    client = _client(db)
+    if client is None:
+        return {}
+    try:
+        cost = {i["id"]: float(i["costPerUnit"]) for i in client.ingredients().get("ingredients", [])}
+    except pos_sync.PosError:
+        return {}
+    return {m.stock_item_id: cost[m.pos_ingredient_id]
+            for m in db.query(StockItemPos).filter(StockItemPos.brand_id == brand_id).all() if m.pos_ingredient_id in cost}
+
+
 @router.delete("/recipes/{recipe_id}")
 def delete_recipe(recipe_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _manager(user)

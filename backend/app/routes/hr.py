@@ -480,8 +480,8 @@ def _payroll_month_end(month: Optional[str]) -> Optional[date]:
 
 def _sync_salary_expense(db: Session, sp: SalaryPayment):
     """Mirror a paid salary as an Expense on the brand's Administration branch,
-    keeping the payroll payment mode (cash reduces Administration petty cash;
-    bank transfer is expense-only)."""
+    keeping the payroll payment mode. The cost is dated the salary month's last day; the cash box or
+    bank goes down on the paid date (paid_on)."""
     exp = db.query(Expense).filter(Expense.salary_payment_id == sp.id).first()
     if sp.status != "paid":
         if exp:
@@ -504,6 +504,7 @@ def _sync_salary_expense(db: Session, sp: SalaryPayment):
     exp.cost_branch_id = emp_branch.id if emp_branch and emp_branch.unit_type == "sales" else None
     exp.category_id = cat.id
     exp.date = _payroll_month_end(sp.month) or sp.paid_date or date.today()
+    exp.paid_on = sp.paid_date or exp.date
     exp.description = f"Salary {sp.month} — {emp.name if emp else ''}".strip(" —")
     exp.amount = round(sp.net_salary or 0, 3)
     exp.payment_method = "cash" if (sp.payment_method or "cash") == "cash" else "bank_transfer"

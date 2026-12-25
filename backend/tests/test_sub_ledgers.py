@@ -93,6 +93,31 @@ def test_contract_instalment_accrued_on_payment_day_then_paid(db):
     assert b[("1110-06", "Cash box - Administration")] == -300
 
 
+def test_salary_cost_at_month_end_cash_out_of_hr_office_on_paid_date(db):
+    from app.models.hr import Employee, SalaryPayment
+    from app.routes.cash import _box_summary
+    from app.routes.hr import _sync_salary_expense
+    db.add(Branch(id=14, name="HR Office - Mudawwarah", brand_id=1, unit_type="hr_office"))
+    db.add(Employee(id=1, name="Javed", branch_id=3))
+    sp = SalaryPayment(id=1, employee_id=1, branch_id=3, month="2026-12", net_salary=85, status="paid",
+                       payment_method="cash", paid_date=date(2026, 12, 25))
+    db.add(sp)
+    db.commit()
+    _sync_salary_expense(db, sp)
+    db.commit()
+    x = db.query(Expense).filter(Expense.salary_payment_id == 1).one()
+    assert (x.branch_id, x.cost_branch_id, x.date, x.paid_on) == (14, 3, date(2026, 12, 31), date(2026, 12, 25))
+    assert _box_summary(db, 14, date(2026, 12, 25))["cash_expenses"] == 85
+    assert _box_summary(db, 14, date(2026, 12, 31))["cash_expenses"] == 0
+
+    sync_ledger(db)
+    rows = {(j.source_key, j.date): {(a.code, l.debit - l.credit) for l, a in db.query(AccJournalLine, AccAccount)
+                              .join(AccAccount, AccAccount.id == AccJournalLine.account_id).filter(AccJournalLine.journal_id == j.id)}
+            for j in db.query(AccJournal).filter(AccJournal.is_active.is_(True), AccJournal.source == "salary")}
+    assert rows == {("salary:1", date(2026, 12, 31)): {("6110-03", 85), ("2130", -85)},
+                    ("salary_pay:1", date(2026, 12, 25)): {("2130", 85), ("1110-14", -85)}}
+
+
 def test_revenue_is_pos_sales_count_difference_is_short_over_and_uncounted_day_waits(db):
     from app.routes.accounting import reconciliation_data
     # Counted day: POS 12 cash + 5 Talabat less 1 cash refund; drawer counted 10.5 cash and 5 Talabat -> 0.5 short.

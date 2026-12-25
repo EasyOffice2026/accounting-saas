@@ -187,6 +187,10 @@ def _migrate_columns():
                 conn.execute(text("ALTER TABLE expenses ADD COLUMN supplier_id INTEGER"))
             if "category_id" not in cols:
                 conn.execute(text("ALTER TABLE expenses ADD COLUMN category_id INTEGER"))
+            if "paid_on" not in cols:
+                conn.execute(text("ALTER TABLE expenses ADD COLUMN paid_on DATE"))
+                conn.execute(text("UPDATE expenses SET paid_on = (SELECT paid_date FROM salary_payments sp "
+                                  "WHERE sp.id = expenses.salary_payment_id) WHERE salary_payment_id IS NOT NULL"))
             conn.commit()
 
         # Employees: add new fields

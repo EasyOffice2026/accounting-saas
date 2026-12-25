@@ -1,5 +1,7 @@
 from sqlalchemy import Column, Integer, String, Float, Date, ForeignKey, DateTime, Text, Boolean
 from datetime import datetime, timezone
+from sqlalchemy import func
+from sqlalchemy.ext.hybrid import hybrid_property
 from app.database import Base
 
 
@@ -32,4 +34,15 @@ class Expense(Base):
     # Administrative units only: the sales branch the cost is charged to (its cost centre in the ledger).
     cost_branch_id = Column(Integer, ForeignKey("branches.id"), nullable=True)
     channel_id = Column(Integer, ForeignKey("payment_channels.id"), nullable=True)
+    # Payroll mirrors only: the day the money left the cash box or bank; `date` stays the salary month's last day.
+    paid_on = Column(Date, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    @hybrid_property
+    def cash_date(self):
+        """The day the money left the cash box or bank."""
+        return self.paid_on or self.date
+
+    @cash_date.expression
+    def cash_date(cls):
+        return func.coalesce(cls.paid_on, cls.date)

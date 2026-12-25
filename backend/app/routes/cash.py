@@ -150,7 +150,7 @@ def _box_summary(db: Session, branch_id: int, target_date: date_cls) -> dict:
     # Cash expenses
     cash_expenses = db.query(func.coalesce(func.sum(Expense.amount), 0)).filter(
         Expense.branch_id == branch_id,
-        Expense.date == target_date,
+        Expense.cash_date == target_date,
         Expense.payment_method == "cash",
     ).scalar()
 
@@ -189,12 +189,12 @@ def _box_summary(db: Session, branch_id: int, target_date: date_cls) -> dict:
     # Sum ALL prior-day cash flows before target_date (from ob_date if set, otherwise all time)
     date_filter_sales = Sale.date < target_date
     date_filter_po = PurchaseOrder.date < target_date
-    date_filter_exp = Expense.date < target_date
+    date_filter_exp = Expense.cash_date < target_date
     date_filter_txn = CashTransaction.date < target_date
     if ob_date:
         date_filter_sales = (Sale.date >= ob_date) & (Sale.date < target_date)
         date_filter_po = (PurchaseOrder.date >= ob_date) & (PurchaseOrder.date < target_date)
-        date_filter_exp = (Expense.date >= ob_date) & (Expense.date < target_date)
+        date_filter_exp = (Expense.cash_date >= ob_date) & (Expense.cash_date < target_date)
         date_filter_txn = (CashTransaction.date >= ob_date) & (CashTransaction.date < target_date)
 
     # Prior days' cash sales

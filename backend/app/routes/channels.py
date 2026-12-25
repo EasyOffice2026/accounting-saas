@@ -61,11 +61,11 @@ def channel_for_payment(db: Session, channel_id: str, user: User) -> Optional[in
 
 def _payments_total(db: Session, channel_id: int, date_to: Optional[date] = None) -> float:
     eq = db.query(func.coalesce(func.sum(Expense.amount), 0)).filter(
-        Expense.channel_id == channel_id, Expense.date >= CHANNEL_START_DATE)
+        Expense.channel_id == channel_id, Expense.cash_date >= CHANNEL_START_DATE)
     pq = db.query(func.coalesce(func.sum(ProcPayment.amount), 0)).filter(
         ProcPayment.channel_id == channel_id, ProcPayment.date >= CHANNEL_START_DATE)
     if date_to:
-        eq = eq.filter(Expense.date <= date_to)
+        eq = eq.filter(Expense.cash_date <= date_to)
         pq = pq.filter(ProcPayment.date <= date_to)
     return float(eq.scalar()) + float(pq.scalar())
 
@@ -282,12 +282,12 @@ def _statement(db: Session, ch: PaymentChannel, date_from: Optional[str], date_t
     exp_rows = (
         db.query(Expense, Branch.name)
         .join(Branch, Branch.id == Expense.branch_id)
-        .filter(Expense.channel_id == ch.id, Expense.date >= CHANNEL_START_DATE).all()
+        .filter(Expense.channel_id == ch.id, Expense.cash_date >= CHANNEL_START_DATE).all()
     )
     for e, bname in exp_rows:
         src = "salary" if e.salary_payment_id else "contract" if e.contract_payment_id else "renewal" if e.renewal_request_id else "expense"
         entries.append({
-            "date": e.date, "id": f"exp-{e.id}", "source": src, "description": e.description,
+            "date": e.paid_on or e.date, "id": f"exp-{e.id}", "source": src, "description": e.description,
             "head": bname, "credit": 0, "debit": e.amount, "notes": e.notes,
         })
     pay_rows = (

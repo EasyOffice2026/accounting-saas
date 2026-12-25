@@ -78,6 +78,7 @@ SETTING_DEFAULTS = {
     "cash_short_over": ("6295", "Daily closing count different from POS sales", "فرق الجرد اليومي عن مبيعات نقاط البيع"),
     "awaiting_closing": ("1150", "POS sales of days with no daily closing", "مبيعات أيام بدون إقفال يومي"),
     "accrued_expenses": ("2120", "Contracts and subscriptions accrued on payment day", "العقود والاشتراكات المستحقة في يوم الدفع"),
+    "salaries_payable": ("2130", "Salaries payable (cost at month-end, cleared on the paid date)", "رواتب مستحقة (التكلفة في نهاية الشهر وتسدد في يوم الدفع)"),
     "related_payable": ("2150", "Internal transfers from the other company (due to)", "تحويلات من الشركة الأخرى (مستحق إلى)"),
 }
 
@@ -428,7 +429,8 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
                 e.cr(chan_acc(cp.channel_id, brand) or L.setting(brand, "bank_default"), cp.amount, c.branch_id)
             out.append(e)
 
-    # Salaries: gross (net + advance deducted) to salaries; the advance part clears staff advances.
+    # Salaries: the gross (net + advance deducted) is a cost of the salary month's last day, owed to the employee as salaries
+    # payable; the advance part clears staff advances. The payable is cleared from the cash box or bank on the paid date.
     sal_ids = list(salary_exp)
     sps = {sp.id: sp for sp in db.query(SalaryPayment).filter(SalaryPayment.id.in_(sal_ids or [0])).all()}
     emp_name = {e.id: e.name for e in db.query(Employee.id, Employee.name).all()}
@@ -440,13 +442,22 @@ def build_entries(db: Session, L: Ledger, start: date) -> list[Entry]:
         cc = sp.branch_id if L.branch_brand.get(sp.branch_id) == brand else x.branch_id
         e = Entry(f"salary:{sp.id}", brand, x.date, f"Salary {sp.month} - {emp_name.get(sp.employee_id, '')}"[:200], "salary")
         loan = _r(sp.loan_deduction)
+        party = f"employee:{sp.employee_id}"
         e.dr(L.setting(brand, "salaries"), _r(x.amount) + loan, cc)
-        e.cr(L.setting(brand, "staff_advances"), loan, cc, "", f"employee:{sp.employee_id}")
+        e.cr(L.setting(brand, "staff_advances"), loan, cc, "", party)
+        paid_on = x.paid_on or sp.paid_date or x.date
+        pay = e if paid_on < start else Entry(f"salary_pay:{sp.id}", brand, paid_on,
+                                              f"Salary {sp.month} paid - {emp_name.get(sp.employee_id, '')}"[:200], "salary")
+        if pay is not e:
+            e.cr(L.setting(brand, "salaries_payable"), x.amount, cc, "", party)
+            pay.dr(L.setting(brand, "salaries_payable"), x.amount, cc, "", party)
         if (x.payment_method or "cash") == "cash":
-            e.cr(L.cashbox(x.branch_id), x.amount, x.branch_id)
+            pay.cr(L.cashbox(x.branch_id), x.amount, x.branch_id)
         else:
-            e.cr(chan_acc(x.channel_id, brand) or L.setting(brand, "bank_default"), x.amount, cc)
+            pay.cr(chan_acc(x.channel_id, brand) or L.setting(brand, "bank_default"), x.amount, cc)
         out.append(e)
+        if pay is not e:
+            out.append(pay)
 
     # Staff advances paid out.
     emp_branch = {e.id: e.branch_id for e in db.query(Employee.id, Employee.branch_id).all()}

@@ -98,6 +98,9 @@ class PosClient:
     def days(self, d_from: date, d_to: date) -> dict:
         return self.get("/accounting/days", **{"from": d_from.isoformat(), "to": d_to.isoformat()})
 
+    def stock_movements(self, d_from: date, d_to: date) -> dict:
+        return self.get("/accounting/stock-movements", **{"from": d_from.isoformat(), "to": d_to.isoformat()})
+
     def receipts(self, d_from: date, d_to: date) -> dict:
         return self.get("/accounting/goods-receipts", **{"from": d_from.isoformat(), "to": d_to.isoformat()})
 

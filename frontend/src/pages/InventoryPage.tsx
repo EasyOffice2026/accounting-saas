@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiFetch, apiGet } from "../contexts/api";
+import { apiDownload, apiFetch, apiGet } from "../contexts/api";
 import { useBrand } from "../contexts/BrandContext";
 
 // Inventory and costing: item master, links from supplier/transfer items, Central Kitchen batch recipes
@@ -32,6 +32,14 @@ const T: Record<string, [string, string]> = {
   fc: ["Food cost %", "نسبة تكلفة الطعام"], no_recipe: ["No recipe in POS", "لا توجد وصفة في نقاط البيع"],
   from: ["From", "من"], to: ["To", "إلى"], show: ["Show", "عرض"], sold: ["Sold (recipe)", "مباع (وصفة)"],
   in_prod: ["Used in production", "مستخدم في الإنتاج"], waste: ["Waste", "هدر"], count: ["Count diff.", "فرق الجرد"],
+  movements: ["Stock movements", "حركة المخزون"], all_units: ["All units", "كل الوحدات"], all_items: ["All items", "كل الأصناف"], all_moves: ["All movements", "كل الحركات"],
+  mv_note: ["The same records as POS → Inventory → Movements, read live from the POS. Value = quantity × the cost it moved at.", "نفس سجلات نقاط البيع ← المخزون ← الحركات، تُقرأ مباشرة من نقاط البيع. القيمة = الكمية × التكلفة وقت الحركة."],
+  mv_lines: ["Movements", "عدد الحركات"], mv_value_in: ["Value in", "قيمة الوارد"], mv_value_out: ["Value out", "قيمة الصادر"], mv_net: ["Net change", "صافي التغير"],
+  mv_receipts: ["Receipts", "الاستلامات"], mv_transfers: ["Transfers", "التحويلات"], mv_kind: ["Movement", "الحركة"], mv_in: ["In", "وارد"], mv_out: ["Out", "صادر"],
+  mv_balance: ["Balance", "الرصيد"], mv_value: ["Value", "القيمة"], mv_doc: ["Document", "المستند"], mv_empty: ["No movements in these dates", "لا توجد حركات في هذه الفترة"],
+  mv_received: ["Received", "استلام"], mv_transfer_in: ["Transfer in", "تحويل وارد"], mv_transfer_out: ["Transfer out", "تحويل صادر"], mv_produced: ["Produced", "إنتاج"],
+  mv_used_in_production: ["Used in production", "استخدام في الإنتاج"], mv_sold: ["Sold", "مبيعات"], mv_waste: ["Waste", "هدر"], mv_count: ["Count", "جرد"],
+  mv_adjustment: ["Correction", "تصحيح"], mv_revalued: ["Invoice price", "سعر الفاتورة"],
   cost_brand: ["Costs for", "التكلفة حسب"], cost_hint: ["Average cost in the POS today", "متوسط التكلفة في نقاط البيع اليوم"],
   new_recipe: ["New batch recipe", "وصفة دفعة جديدة"], edit_recipe: ["Edit recipe", "تعديل الوصفة"], clear: ["Clear", "مسح"],
   notes: ["Method / notes", "طريقة التحضير / ملاحظات"], notes_hint: ["e.g. blend 5 min, keep chilled 3 days", "مثال: يخلط 5 دقائق، يحفظ مبرداً 3 أيام"],
@@ -71,7 +79,7 @@ export default function InventoryPage() {
   const branchName = (id: number) => { const b = branches.find((x) => x.id === id); return b ? (ar ? b.name_ar || b.name : b.name) : "?"; };
   const run = async (fn: () => Promise<unknown>) => { try { setMsg(""); await fn(); } catch (e) { setMsg((e as Error).message); } };
   const ctx = { t, ar, items, branches, brands, itemName, branchName, run, loadItems };
-  const tabs = ["items", "links", "recipes", "production", "opening", "dish", "usage"];
+  const tabs = ["items", "links", "recipes", "production", "opening", "movements", "dish", "usage"];
   return (
     <div className="p-4 md:p-6" dir={ar ? "rtl" : "ltr"}>
       <h1 className="text-2xl font-bold mb-4">{t("title")}</h1>
@@ -82,6 +90,7 @@ export default function InventoryPage() {
       <div className="bg-white rounded-xl shadow p-4 overflow-x-auto">
         {tab === "items" && <ItemsTab {...ctx} />}
         {tab === "links" && <LinksTab {...ctx} />}
+        {tab === "movements" && <MovementsTab {...ctx} />}
         {tab === "recipes" && <RecipesTab {...ctx} />}
         {tab === "production" && <ProductionTab {...ctx} />}
         {tab === "opening" && <OpeningTab {...ctx} />}
@@ -427,6 +436,81 @@ function DishTab({ t, ar, brands, run }: Ctx) {
           </tr>
           {open === r.id && r.lines.map((l, n) => <tr key={`${r.id}:${n}`} className="text-gray-600 bg-gray-50"><td className="p-1 ps-6" colSpan={2}>{ar ? l.name_ar || l.name : l.name}</td><td className="p-1">{l.quantity} {l.unit}</td><td className="p-1">× {f3(l.cost)}</td><td className="p-1">{f3(l.line_cost)}</td><td /></tr>)}
         </Fragment>))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+interface Move { id: string; date: string; at: string; branch_id: number; branch: string; branch_ar: string; stock_item_id: number | null; code: string; name: string; name_ar: string; unit: string; kind: string; kind_en: string; kind_ar: string; qty_in: number; qty_out: number; balance: number; unit_cost: number; value: number; document: string; by: string }
+const KIND_STYLE: Record<string, string> = { received: "bg-green-100 text-green-800", transfer_in: "bg-teal-100 text-teal-800", produced: "bg-teal-100 text-teal-800", transfer_out: "bg-blue-100 text-blue-800", used_in_production: "bg-indigo-100 text-indigo-800", sold: "bg-gray-100 text-gray-800", waste: "bg-red-100 text-red-800", count: "bg-amber-100 text-amber-800", adjustment: "bg-amber-100 text-amber-800", revalued: "bg-purple-100 text-purple-800" };
+
+function MovementsTab({ t, ar, items, branches, brands, branchName, run }: Ctx) {
+  const [picked, setBrand] = useState(0);
+  const brand = picked || brands[0]?.id || 0;
+  const first = useMemo(() => today().slice(0, 8) + "01", []);
+  const [f, setF] = useState({ d1: first, d2: today(), branch_id: 0, stock_item_id: 0, kind: "" });
+  const [d, setD] = useState<{ rows: Move[]; value_in: number; value_out: number; net: number } | null>(null);
+  const units = branches.filter((b) => b.brand_id === brand && ["sales", "central_store", "central_kitchen"].includes(b.unit_type));
+  const q = () => new URLSearchParams(Object.fromEntries(Object.entries({ date_from: f.d1, date_to: f.d2, brand_id: brand, branch_id: f.branch_id, stock_item_id: f.stock_item_id, kind: f.kind, lang: ar ? "ar" : "en" }).filter(([, v]) => v).map(([k, v]) => [k, String(v)]))).toString();
+  const show = () => run(async () => { const r = await apiFetch(`/api/inventory/movements?${q()}`); const j = await r.json(); if (!r.ok) throw new Error(j.detail); setD(j); });
+  useEffect(() => { if (brand) show(); }, [brand]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kinds = ["received", "transfer_in", "transfer_out", "produced", "used_in_production", "sold", "waste", "count", "adjustment", "revalued"];
+  const th = "text-start p-2 font-medium whitespace-nowrap";
+  const num = "p-2 text-end tabular-nums whitespace-nowrap";
+  const count = (k: string[]) => d?.rows.filter((r) => k.includes(r.kind)).length || 0;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 items-end text-sm">
+        <BrandPick ar={ar} brands={brands} value={brand} set={(n) => { setBrand(n); setF({ ...f, branch_id: 0 }); }} />
+        <label>{t("from")} <input className={input} type="date" value={f.d1} onChange={(e) => setF({ ...f, d1: e.target.value })} /></label>
+        <label>{t("to")} <input className={input} type="date" value={f.d2} onChange={(e) => setF({ ...f, d2: e.target.value })} /></label>
+        <select className={input} value={f.branch_id || ""} onChange={(e) => setF({ ...f, branch_id: Number(e.target.value) })}>
+          <option value="">{t("all_units")}</option>{units.map((b) => <option key={b.id} value={b.id}>{branchName(b.id)}</option>)}
+        </select>
+        <select className={input} value={f.stock_item_id || ""} onChange={(e) => setF({ ...f, stock_item_id: Number(e.target.value) })}>
+          <option value="">{t("all_items")}</option>{items.map((i) => <option key={i.id} value={i.id}>{i.code ? `${i.code} · ` : ""}{ar ? i.name_ar || i.name : i.name}</option>)}
+        </select>
+        <select className={input} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+          <option value="">{t("all_moves")}</option>{kinds.map((k) => <option key={k} value={k}>{t(`mv_${k}`)}</option>)}
+        </select>
+        <button className={btn} disabled={!brand} onClick={show}>{t("show")}</button>
+        <div className="ms-auto flex gap-2">
+          <button className="px-3 py-1.5 rounded border" disabled={!d} onClick={() => run(() => apiDownload(`/api/inventory/movements/export/excel?${q()}`, `Stock_Movements_${f.d1}_${f.d2}.xlsx`))}>{ar ? "إكسل" : "Excel"}</button>
+          <button className="px-3 py-1.5 rounded border" disabled={!d} onClick={() => run(() => apiDownload(`/api/inventory/movements/export/pdf?${q()}`, `Stock_Movements_${f.d1}_${f.d2}.pdf`))}>PDF</button>
+        </div>
+      </div>
+      <p className="text-xs text-gray-500">{t("mv_note")}</p>
+      {d && (
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-sm">
+          {[["mv_lines", String(d.rows.length)], ["mv_value_in", f3(d.value_in)], ["mv_value_out", f3(d.value_out)], ["mv_net", f3(d.net)],
+            ["mv_receipts", String(count(["received"]))], ["mv_transfers", String(count(["transfer_in", "transfer_out"]))]].map(([k, v]) => (
+            <div key={k} className="border rounded-lg p-3"><div className="text-gray-500 text-xs">{t(k)}</div><div className="text-lg font-semibold tabular-nums">{v}</div></div>
+          ))}
+        </div>
+      )}
+      <table className="w-full text-sm">
+        <thead><tr className="text-gray-500 border-b">
+          <th className={th}>{t("date")}</th><th className={th}>{t("unit_place")}</th><th className={th}>{t("code")}</th><th className={th}>{t("ingredient")}</th><th className={th}>{t("mv_kind")}</th>
+          <th className={`${th} text-end`}>{t("mv_in")}</th><th className={`${th} text-end`}>{t("mv_out")}</th><th className={`${th} text-end`}>{t("mv_balance")}</th>
+          <th className={`${th} text-end`}>{t("unit_cost")}</th><th className={`${th} text-end`}>{t("mv_value")}</th><th className={th}>{t("mv_doc")}</th>
+        </tr></thead>
+        <tbody>{d?.rows.map((r) => (
+          <tr key={r.id} className="border-b hover:bg-gray-50">
+            <td className="p-2 whitespace-nowrap">{r.date}<div className="text-xs text-gray-400">{new Date(r.at).toLocaleTimeString(ar ? "ar-KW" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kuwait" })}</div></td>
+            <td className="p-2">{ar ? r.branch_ar : r.branch}</td>
+            <td className="p-2 text-gray-500">{r.code || "—"}</td>
+            <td className="p-2">{ar ? r.name_ar || r.name : r.name} <span className="text-gray-400">{r.unit}</span></td>
+            <td className="p-2"><span className={`px-2 py-0.5 rounded text-xs whitespace-nowrap ${KIND_STYLE[r.kind] || "bg-gray-100"}`}>{ar ? r.kind_ar : r.kind_en}</span></td>
+            <td className={`${num} text-green-700`}>{r.qty_in ? f3(r.qty_in) : ""}</td>
+            <td className={`${num} text-red-700`}>{r.qty_out ? f3(r.qty_out) : ""}</td>
+            <td className={num}>{f3(r.balance)}</td>
+            <td className={num}>{f3(r.unit_cost)}</td>
+            <td className={`${num} ${r.value < 0 ? "text-red-700" : ""}`}>{f3(r.value)}</td>
+            <td className="p-2 text-gray-600">{r.document}{r.by && <div className="text-xs text-gray-400">{r.by}</div>}</td>
+          </tr>
+        ))}
+        {d && d.rows.length === 0 && <tr><td colSpan={11} className="p-6 text-center text-gray-400">{t("mv_empty")}</td></tr>}
+        </tbody>
       </table>
     </div>
   );

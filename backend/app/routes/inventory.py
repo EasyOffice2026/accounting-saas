@@ -330,7 +330,8 @@ def _names(db: Session, client) -> dict[str, dict]:
         it = items.get(code_of.get(i["id"]))
         out[i["id"]] = {"name": i["name"]["en"], "name_ar": i["name"]["ar"], "unit": i["unit"],
                         "cost": float(i["costPerUnit"]), "code": it.code if it and it.code else "",
-                        "kind": it.kind if it else "raw"}
+                        "kind": it.kind if it else "raw", "stock_item_id": it.id if it else None,
+                        "category": it.category if it else ""}
     return out
 
 
@@ -407,3 +408,77 @@ def usage(brand_id: int, date_from: str, date_to: str, branch_id: Optional[int] 
                      "variance_pct": round(var_c / exp_c * 100, 1) if exp_c else None})
     rows.sort(key=lambda r: (r["branch"], -abs(r["variance_cost"]), r["name"]))
     return {"rows": rows}
+
+
+MOVE_KINDS = {
+    "received": ("Received", "استلام"), "transfer_in": ("Transfer in", "تحويل وارد"),
+    "transfer_out": ("Transfer out", "تحويل صادر"), "produced": ("Produced", "إنتاج"),
+    "used_in_production": ("Used in production", "استخدام في الإنتاج"), "sold": ("Sold", "مبيعات"),
+    "waste": ("Waste", "هدر"), "count": ("Count", "جرد"), "adjustment": ("Correction", "تصحيح"),
+    "revalued": ("Invoice price", "سعر الفاتورة"),
+}
+
+
+def _movements(db: Session, date_from: str, date_to: str, brand_id: Optional[int], branch_id: Optional[int],
+               stock_item_id: Optional[int], kind: Optional[str]) -> dict:
+    """The POS stock history (the same records the POS shows under Inventory -> Movements), with the
+    Mudawwarah unit and item master entry of each line, its cost and value."""
+    client = _need_client(db)
+    d1, d2 = _d(date_from), _d(date_to)
+    if not d1 or not d2 or d2 < d1:
+        raise HTTPException(400, "Invalid dates")
+    local_of = {m.pos_branch_id: m.local_branch_id for m in db.query(PosBranchMapping).all()}
+    units_by_id = {b.id: b for b in db.query(Branch).all()}
+    names = _names(db, client)
+    rows = []
+    try:
+        chunks = list(pos_sync._chunks(d1, d2))
+        for a, b in reversed(chunks):
+            for m in client.stock_movements(a, b).get("movements", []):
+                bid = local_of.get(m["branchId"])
+                u = units_by_id.get(bid)
+                n = names.get(m["ingredientId"], {"name": "?", "name_ar": "?", "unit": "", "code": "",
+                                                    "stock_item_id": None, "category": ""})
+                if (u is None or (brand_id and u.brand_id != brand_id) or (branch_id and bid != branch_id)
+                        or (stock_item_id and n["stock_item_id"] != stock_item_id) or (kind and m["kind"] != kind)):
+                    continue
+                k = MOVE_KINDS.get(m["kind"], (m["kind"], m["kind"]))
+                qty = float(m["quantity"])
+                rows.append({"id": m["id"], "date": m["businessDate"], "at": m["createdAt"], "branch_id": bid,
+                             "branch": u.name, "branch_ar": u.name_ar or u.name, "stock_item_id": n["stock_item_id"],
+                             "code": n["code"], "name": n["name"], "name_ar": n["name_ar"], "unit": n["unit"],
+                             "category": n["category"], "kind": m["kind"], "kind_en": k[0], "kind_ar": k[1],
+                             "qty_in": qty if qty > 0 else 0, "qty_out": -qty if qty < 0 else 0,
+                             "balance": float(m["quantityAfter"]), "unit_cost": float(m["unitCost"]),
+                             "value": float(m["value"]), "document": m.get("note") or "", "by": m.get("byName") or ""})
+    except pos_sync.PosError as e:
+        raise HTTPException(502, f"The POS did not answer: {e}")
+    tot_in = round(sum(r["value"] for r in rows if r["value"] > 0), 3)
+    tot_out = round(-sum(r["value"] for r in rows if r["value"] < 0), 3)
+    return {"rows": rows, "value_in": tot_in, "value_out": tot_out, "net": round(tot_in - tot_out, 3)}
+
+
+@router.get("/movements")
+def stock_movements(date_from: str, date_to: str, brand_id: Optional[int] = None, branch_id: Optional[int] = None,
+                    stock_item_id: Optional[int] = None, kind: Optional[str] = None,
+                    db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return _movements(db, date_from, date_to, brand_id, branch_id, stock_item_id, kind)
+
+
+@router.get("/movements/export/{fmt}")
+def export_stock_movements(fmt: str, date_from: str, date_to: str, brand_id: Optional[int] = None,
+                           branch_id: Optional[int] = None, stock_item_id: Optional[int] = None,
+                           kind: Optional[str] = None, lang: str = "en",
+                           db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    from app.routes.export import _respond
+    d = _movements(db, date_from, date_to, brand_id, branch_id, stock_item_id, kind)
+    ar = lang == "ar"
+    header = (["التاريخ", "الوحدة", "الرمز", "الصنف", "الوحدة", "الحركة", "وارد", "صادر", "الرصيد", "تكلفة الوحدة",
+               "القيمة", "المستند"] if ar else
+              ["Date", "Unit", "Code", "Item", "UoM", "Movement", "In", "Out", "Balance", "Unit cost", "Value",
+               "Document"])
+    data = [[r["date"], r["branch_ar"] if ar else r["branch"], r["code"], r["name_ar"] if ar else r["name"], r["unit"],
+             r["kind_ar"] if ar else r["kind_en"], r["qty_in"] or "", r["qty_out"] or "", r["balance"],
+             r["unit_cost"], r["value"], r["document"]] for r in d["rows"]]
+    title = f"{'حركة المخزون' if ar else 'Stock movements'} {date_from} - {date_to}"
+    return _respond(fmt, header, data, f"Stock_Movements_{date_from}_{date_to}", title, lang=lang)

@@ -133,3 +133,29 @@ def test_production_usage_is_not_booked_as_cost_of_sales(db):
         {"branchId": "b-1", "businessDate": when.isoformat(), "ingredientId": "ing-dough", "kind": "sold", "cost": "0.400"},
     ], when, when)
     assert [(c.branch_id, c.kind, c.cost) for c in db.query(PosStockCost).all()] == [(1, "sold", 0.4)]
+
+
+def test_stock_movements_read_the_pos_history_with_unit_item_and_value(db, monkeypatch):
+    from app.routes import inventory
+
+    class Pos:
+        def ingredients(self):
+            return {"ingredients": [{"id": "ing-flour", "name": {"en": "Flour", "ar": "طحين"}, "unit": "kg",
+                                     "costPerUnit": "0.300"}]}
+
+        def stock_movements(self, d1, d2):
+            move = lambda i, b, k, q, after, cost, value: {
+                "id": i, "branchId": b, "ingredientId": "ing-flour", "businessDate": "2026-11-20",
+                "createdAt": "2026-11-20T08:00:00.000Z", "kind": k, "quantity": q, "quantityAfter": after,
+                "unitCost": cost, "value": value, "note": "Transfer #5", "referenceId": None, "byName": "Ali"}
+            return {"movements": [move("m2", "store-1", "transfer_out", "-4.000", "16.000", "0.300", "-1.200"),
+                                  move("m1", "store-1", "received", "20.000", "20.000", "0.300", "6.000"),
+                                  move("m0", "unmapped", "received", "1.000", "1.000", "0.300", "0.300")]}
+
+    monkeypatch.setattr(inventory, "_need_client", lambda db: Pos())
+    d = inventory._movements(db, "2026-11-20", "2026-11-20", 1, None, None, None)
+    assert [(r["id"], r["branch_id"], r["stock_item_id"], r["qty_in"], r["qty_out"], r["kind_ar"]) for r in d["rows"]] == [
+        ("m2", 2, 1, 0, 4.0, "تحويل صادر"), ("m1", 2, 1, 20.0, 0, "استلام")]
+    assert (d["value_in"], d["value_out"], d["net"]) == (6.0, 1.2, 4.8)
+    assert inventory._movements(db, "2026-11-20", "2026-11-20", 1, None, None, "received")["rows"][0]["id"] == "m1"
+    assert inventory._movements(db, "2026-11-20", "2026-11-20", 1, 1, None, None)["rows"] == []
